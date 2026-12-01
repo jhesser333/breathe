@@ -5,6 +5,7 @@ export const MODE_LABELS = {
   timed: 'Paced Breathing',
   slowing: 'Guided Breathing: Slowing Down',
   box: 'Guided Breathing: Box Breathing',
+  ship: 'Mic Input: Space Ship',   // runs as 'tutorial' on shape j with the mic
 }
 
 export const TEXT_A = 'Move the sliders\nin opposite directions\nwith your thumbs'

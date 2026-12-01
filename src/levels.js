@@ -11,7 +11,11 @@ export const LEVELS = [
 ]
 
 // Wake
+// Touch / Tilt cue: its center sits this far above the slider box's bottom
+// (box px from the top = 80, in the gap between the tracks; see LevelHint).
+export const HINT_GAP_BOTTOM = 136
 export const WAKE_BREATHS = 3          // breaths to wake the world (Blow on the Mic: the mic check's 3 blows)
+export const WAKE_CUE_BREATHS = 2     // Inhale/Exhale words and the quick cue last this many breaths
 export const WAKE_STROKE = 0.25        // a breath = an inhale then an exhale each at least this far (0-1)
 export const WAKE_TILT_STROKE_DEG = 10 // Tilt: the same, in degrees of raw tilt (works before the range is learned)
 export const WAKE_DIM_BG = '#05050d'   // the background before it blooms to the palette's
@@ -25,5 +29,5 @@ export const TILT_MIN_SPAN_DEG = 15    // smaller learned spans are ignored (kee
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots
-export const HINT_PAUSE_MS = 600       // first breath of Wake: the cue shows after this long still
+export const HINT_PAUSE_MS = 600       // Wake's first WAKE_CUE_BREATHS breaths: the cue shows after this long still
 export const HINT_IDLE_MS = 5000       // later: the cue comes back after this long still

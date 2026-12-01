@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM,
 } from './levels'
 
 const navPillStyle = {
@@ -333,23 +333,37 @@ export default function App() {
   const [coverFading, setCoverFading] = useState(false)   // Tutorial: sliders stay live while the cover fades in
   const textFadeOutEndRef = useRef(0)   // performance.now() when the current fade-out finishes
   const [tutorialAtTop, setTutorialAtTop] = useState(false)   // mode explanation: shown up under the mode name
-  const [shapeOption, setShapeOptionState] = useState(() => {
+  const [selectedMode, setSelectedModeState] = useState(() => {
+    // Own Pace ('basic') is hidden from the picker: move anyone on it to Tutorial.
+    const saved = localStorage.getItem('selectedMode') || 'levels'
+    // Space Ship used to be an art option (j) on Blow on the Mic: it's now
+    // the 'ship' mode, so anyone who had picked it lands there.
+    if (localStorage.getItem('shapeOption') === 'j' && localStorage.getItem('sliderLayout') === 'blow') return 'ship'
+    return ['levels', 'tutorial', 'timed', 'slowing', 'box', 'ship'].includes(saved) ? saved : 'levels'
+  })
+  // Mic Input: Space Ship ('ship' on Home) runs shape j on the mic, whatever
+  // the person picked in Art / Control Options (their picks are kept for the
+  // Guided modes): shapeOption / sliderLayout below are the effective ones.
+  const shipSelected = selectedMode === 'ship'
+  const [savedShape, setShapeOptionState] = useState(() => {
     let saved = localStorage.getItem('shapeOption') || 'd'
     // Rotating Rings (e) is hidden from Art Options; move anyone who last
     // picked it to the default so they aren't stuck on a shape with no card.
-    if (saved === 'e') saved = 'd'
-    // Space Ship (j) only works with Blow on the Mic.
-    if (saved === 'j' && localStorage.getItem('sliderLayout') !== 'blow') saved = 'd'
-    return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].includes(saved) ? saved : 'a'
+    // Space Ship (j) is a Home mode now, not an art option.
+    if (saved === 'e' || saved === 'j') saved = 'd'
+    return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].includes(saved) ? saved : 'a'
   })
+  const shapeOption = shipSelected ? 'j' : savedShape
   // Control Options (sliderLayout key kept): 'diagonal' = Double Sliders,
-  // 'single' / 'touch' / 'tilt' / 'blow' drive the Diagonal sliders' thumbs
+  // 'single' / 'touch' / 'tilt' drive the Diagonal sliders' thumbs
   // (useBreathControl). 'vertical' is hidden: move anyone on it to 'diagonal'.
-  const [sliderLayout, setSliderLayoutState] = useState(() => {
+  // 'blow' (the mic) is the Space Ship mode's only: a saved one moves to 'diagonal'.
+  const [savedLayout, setSliderLayoutState] = useState(() => {
     let saved = localStorage.getItem('sliderLayout') || 'diagonal'
-    if (saved === 'vertical') saved = 'diagonal'
-    return ['vertical', 'diagonal', 'single', 'touch', 'tilt', 'blow'].includes(saved) ? saved : 'diagonal'
+    if (saved === 'vertical' || saved === 'blow') saved = 'diagonal'
+    return ['vertical', 'diagonal', 'single', 'touch', 'tilt'].includes(saved) ? saved : 'diagonal'
   })
+  const sliderLayout = shipSelected ? 'blow' : savedLayout
   const isDiagonal = sliderLayout !== 'vertical'
   // Tilt denied or no sensor: fall back to Double Sliders.
   const [tiltFailed, setTiltFailed] = useState(false)
@@ -360,13 +374,6 @@ export default function App() {
   const [targetPace, setTargetPaceState] = useState(() => {
     const saved = localStorage.getItem('targetPace') || DEFAULT_TARGET_PACE
     return Object.keys(TARGET_PACES).includes(saved) ? saved : DEFAULT_TARGET_PACE
-  })
-  const [selectedMode, setSelectedModeState] = useState(() => {
-    // Own Pace ('basic') is hidden from the picker: move anyone on it to Tutorial.
-    const saved = localStorage.getItem('selectedMode') || 'levels'
-    // Space Ship (j) runs only in the Tutorial for now.
-    if (localStorage.getItem('shapeOption') === 'j' && localStorage.getItem('sliderLayout') === 'blow') return 'tutorial'
-    return ['levels', 'tutorial', 'timed', 'slowing', 'box'].includes(saved) ? saved : 'levels'
   })
 
   const setShapeOption = useCallback((v) => {
@@ -1330,7 +1337,7 @@ export default function App() {
   // progress p (0-1) that blooms the background and fades the sound up.
   const newLevelState = () => ({
     id: null, index: -1, breaths: 0, stroke: 'low', low: Infinity, high: -Infinity, p: 0, done: false, doneAt: 0,
-    word: null, wordAt: 0, wordOpacity: -1, lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
+    word: null, cueBreath: 0, wordAt: 0, wordOpacity: -1, lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
   })
   const levelRef = useRef(newLevelState())
   const levelTimersRef = useRef([])
@@ -1435,10 +1442,13 @@ export default function App() {
             // The mic's Wake ends with its mic check (finishMicCheck), and its
             // sound stays off until then (the check needs quiet).
             if (L.p - L.lastLevel > 0.02) { L.lastLevel = L.p; audioRef.current.setMasterLevel(L.p, 0.3) }
-            // First breath only: "Inhale" fades as you inhale, "Exhale" as you exhale.
+            // First WAKE_CUE_BREATHS breaths: "Inhale" fades as you inhale,
+            // "Exhale" as you exhale (cueBreath: which breath the word belongs to).
             let word = null
             let op = 0
-            if (L.breaths === 0) {
+            if (L.breaths < WAKE_CUE_BREATHS) {
+              // A new breath: "Exhale" keeps fading with the breath until low, then "Inhale" takes over.
+              if (L.cueBreath !== L.breaths && (L.word !== 'exhale' || b < 0.3)) { L.cueBreath = L.breaths; if (L.word === 'exhale') L.word = 'next' }
               if (L.word !== 'exhale' && b < 0.85) {
                 word = 'inhale'
                 op = 1 - THREE.MathUtils.smoothstep(b, 0, 0.9)
@@ -1478,7 +1488,7 @@ export default function App() {
       let hint = null
       if (L.id && control !== 'blow') {
         const idle = Date.now() - lastMoveTime.current
-        const firstBreath = L.id === 'wake' && !L.done && L.breaths === 0
+        const firstBreath = L.id === 'wake' && !L.done && L.breaths < WAKE_CUE_BREATHS
         if (idle >= (firstBreath ? HINT_PAUSE_MS : HINT_IDLE_MS)) hint = b > 0.6 ? 'down' : 'up'
       }
       if (hint !== levelHintRef.current) { levelHintRef.current = hint; setLevelHint(hint) }
@@ -1990,6 +2000,9 @@ export default function App() {
   }, [])
 
   const handleSelectMode = useCallback((m) => {
+    // Mic Input: Space Ship runs the Tutorial flow on shape j with the mic
+    // (shapeOption / sliderLayout are already j / blow while it's selected).
+    if (m === 'ship') m = 'tutorial'
     // Start/Restart taps: unlock and (re)start the breath audio.
     audioGroupIndexRef.current = 0
     // Tilt Your Phone: ask for motion access inside this tap (iOS).
@@ -2277,7 +2290,6 @@ export default function App() {
         palette={palette}
         selectedMode={selectedMode}
         onSelectModeChange={setSelectedMode}
-        shapeOption={shapeOption}
         onAnyTap={() => audioRef.current.startHome()}
       />
     )
@@ -2285,15 +2297,13 @@ export default function App() {
   if (screen === 'sliderLayouts') {
     return (
       <SliderLayoutsScreen
-        selected={sliderLayout}
-        shapeOption={shapeOption}
+        selected={savedLayout}
+        locked={shipSelected}
         onSelect={(v) => {
           setSliderLayout(v)
           if (v === 'tilt') requestTiltPermission().then((ok) => setTiltFailed(!ok))
-          if (v === 'blow') requestMicAccess(false).then((ok) => setMicFailed(!ok))
         }}
         tiltFailed={tiltFailed}
-        micFailed={micFailed}
         onHome={() => setScreen('selectMode')}
         onStart={() => handleSelectMode(selectedMode)}
         onArtOptions={() => setScreen('personalize')}
@@ -2305,12 +2315,11 @@ export default function App() {
   if (screen === 'personalize') {
     return (
       <PersonalizeScreen
-        shapeOption={shapeOption}
-        sliderLayout={sliderLayout}
+        shapeOption={savedShape}
+        locked={shipSelected}
         onSelectShape={(v) => {
           setShapeOption(v)
-          if (v === 'j') setSelectedMode('tutorial')   // Space Ship: Tutorial only for now
-          if (v === 'g' || v === 'h' || v === 'i' || v === 'j') requestTiltPermission()
+          if (v === 'g' || v === 'h' || v === 'i') requestTiltPermission()
           if (v === 'i') requestMicAccess(false)
         }}
         onSelectMode={() => setScreen('selectMode')}
@@ -2338,7 +2347,9 @@ export default function App() {
   const hasGates = mode === 'timed' || mode === 'slowing' || mode === 'box' || tutorialPacedOn
   // Continue sits a little above the Home/Restart buttons' tops; the Part
   // texts center between the mode name and the top of Continue.
-  const modeLabelLines = (MODE_LABELS[mode] || '').includes(': ') ? 2 : 1
+  // The caption: the Space Ship mode runs as 'tutorial' but keeps its own name.
+  const modeLabel = shipSelected && mode === 'tutorial' ? MODE_LABELS.ship : MODE_LABELS[mode]
+  const modeLabelLines = (modeLabel || '').includes(': ') ? 2 : 1
   // Tutorial Parts 1 and 2 add Skip Tutorial in Continue's spot; Continue moves up.
   const showSkip = mode === 'tutorial' && (tutorialScreenId === 'part1' || tutorialScreenId === 'part2')
   const skipBottom = 16 + sliderShiftUp + 12
@@ -2477,7 +2488,7 @@ export default function App() {
             display: 'block', textAlign: 'center', whiteSpace: 'pre',
           }}>
             {/* Break "Guided Breathing: X" after the colon; others stay on one line */}
-            {MODE_LABELS[mode]?.replace(': ', ':\n')}
+            {modeLabel?.replace(': ', ':\n')}
           </span>
         </div>
         {mode === 'slowing' && (
@@ -2495,13 +2506,16 @@ export default function App() {
                   }} />
         )}
         {shapeOption === 'i' && !micCheckKey && <InputTestReadout readoutRef={inputReadoutRef} />}
-        {mode === 'levels' && (breathControl === 'touch' || breathControl === 'tilt') && <LevelHint kind={breathControl} dir={levelHint} />}
+        {mode === 'levels' && (breathControl === 'touch' || breathControl === 'tilt') && (
+          // In the gap between the slider tracks, in the sliders' own layer offset.
+          <LevelHint kind={breathControl} dir={levelHint} bottom={HINT_GAP_BOTTOM + sliderShiftUp} />
+        )}
         {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} name={LEVELS[levelIndex]?.name}
           nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12} />}
         {micCheckKey > 0 && <MicCheck statusRef={micCheckStatusRef} onSkip={finishMicCheck}
           onBell={(kind) => audioRef.current.testBell(BELL_INHALE_EXHALE, kind === 'inhale' ? BELL_INHALE_GAIN : 1)}
           onBellStop={() => audioRef.current.stopBell()} minimal={mode === 'levels'} />}
-        <TutorialText region={tutorialScreenRegion} topPx={tutorialAtTop ? MODE_CAPTION_TOP + ((MODE_LABELS[mode] || '').includes(': ') ? 4 : 3) * MODE_CAPTION_LINE_PX + INTRO_EXTRA_LINES * TEXT_SIZE_INTRO * 1.2 : null} text={tutorialText} visible={tutorialVisible} opacity={tutorialOpacity} fadeMs={tutorialFadeMs}
+        <TutorialText region={tutorialScreenRegion} topPx={tutorialAtTop ? MODE_CAPTION_TOP + ((modeLabel || '').includes(': ') ? 4 : 3) * MODE_CAPTION_LINE_PX + INTRO_EXTRA_LINES * TEXT_SIZE_INTRO * 1.2 : null} text={tutorialText} visible={tutorialVisible} opacity={tutorialOpacity} fadeMs={tutorialFadeMs}
           size={tutorialAtTop ? TEXT_SIZE_INTRO
             : (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale || tutorialText === TEXTS.boxHold) ? TEXT_SIZE_CAPTION
             : TEXT_SIZE_TUTORIAL}

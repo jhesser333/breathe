@@ -1,4 +1,5 @@
 import OptionsNav from './OptionsNav'
+import { SHIP_LOCK_NOTE } from './PersonalizeScreen'
 
 function optionBtn(selected, palette) {
   return {
@@ -13,16 +14,17 @@ function optionBtn(selected, palette) {
 }
 
 // Control Options. The Vertical sliders ('vertical': sliders on the left and
-// right edges of the screen) are hidden but still implemented.
+// right edges of the screen) are hidden but still implemented. Blow on the
+// Mic ('blow') is the Space Ship mode's control only: no card here.
 const OPTIONS = [
   { id: 'diagonal', label: 'Double Sliders', desc: 'Simultaneously move two sliders up when you inhale and down when you exhale.' },
   { id: 'single', label: 'Single Slider', desc: 'When you inhale, slide a finger up anywhere on the screen. Slide it down when you exhale.' },
   { id: 'touch', label: 'Touch the Screen', desc: 'Touch the screen when you inhale, and lift your finger when you exhale.' },
   { id: 'tilt', label: 'Tilt Your Phone', desc: 'When you inhale, tilt your phone up toward vertical. When you exhale, tilt it back toward flat.' },
-  { id: 'blow', label: 'Blow on the Mic', desc: 'When you exhale, blow gently through pursed lips toward your phone. When you inhale, stay quiet. To hold your breath, touch the screen.' },
 ]
 
-export default function SliderLayoutsScreen({ selected, shapeOption, onSelect, onHome, onStart, onArtOptions, modeLabel, palette, tiltFailed = false, micFailed = false }) {
+// locked: the Space Ship mode is selected on Home (mic only): every card is dimmed.
+export default function SliderLayoutsScreen({ selected, locked = false, onSelect, onHome, onStart, onArtOptions, modeLabel, palette, tiltFailed = false }) {
   return (
     <div style={{
       position: 'fixed', inset: 0,
@@ -35,9 +37,11 @@ export default function SliderLayoutsScreen({ selected, shapeOption, onSelect, o
       <h1 style={{ color: palette.primaryColor, fontSize: 24, fontWeight: 300, letterSpacing: '0.1em', margin: '0 0 16px' }}>
         CONTROL OPTIONS
       </h1>
+      {locked && (
+        <div style={{ maxWidth: 320, fontSize: 13, color: palette.primaryColor, textAlign: 'center' }}>{SHIP_LOCK_NOTE}</div>
+      )}
       {OPTIONS.map(opt => {
-        // Space Ship (j) only works with Blow on the Mic: the others are blocked.
-        const blocked = shapeOption === 'j' && opt.id !== 'blow'
+        const blocked = locked
         return (
         <button key={opt.id}
           style={{ ...optionBtn(selected === opt.id, palette), ...(blocked ? { opacity: 0.4, cursor: 'default' } : null) }}
@@ -46,12 +50,6 @@ export default function SliderLayoutsScreen({ selected, shapeOption, onSelect, o
           <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 3 }}>{opt.desc}</div>
           {opt.id === 'tilt' && tiltFailed && (
             <div style={{ fontSize: 13, color: palette.primaryColor, marginTop: 3 }}>Motion access is off, so Double Sliders will be used.</div>
-          )}
-          {opt.id === 'blow' && micFailed && (
-            <div style={{ fontSize: 13, color: palette.primaryColor, marginTop: 3 }}>Microphone access is off, so Double Sliders will be used.</div>
-          )}
-          {blocked && (
-            <div style={{ fontSize: 13, color: palette.primaryColor, marginTop: 3 }}>Space Ship only works with Blow on the Mic. Choose a different art to use this control.</div>
           )}
         </button>
         )

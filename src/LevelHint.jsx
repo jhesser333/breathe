@@ -14,13 +14,19 @@ const css = `
 `
 
 // kind: 'touch' | 'tilt'. dir: 'up' (inhale) | 'down' (exhale) | null = hidden.
-export function LevelHint({ kind, dir, top = '24%' }) {
+// bottom: px from the screen's bottom to the cue's center (App puts it in the
+// gap between the two slider tracks, where it's ~110 px wide).
+const BOX = 90
+const RING = 64
+const PHONE_W = 34
+const PHONE_H = 60
+export function LevelHint({ kind, dir, bottom }) {
   const on = !!dir
   const reverse = dir === 'down'
   return (
     <div style={{
-      position: 'absolute', top, left: '50%', transform: 'translate(-50%, -50%)',
-      width: 120, height: 120, pointerEvents: 'none', zIndex: 99,
+      position: 'absolute', bottom, left: '50%', transform: 'translate(-50%, 50%)',
+      width: BOX, height: BOX, pointerEvents: 'none', zIndex: 99,
       opacity: on ? 1 : 0, transition: `opacity ${HINT_FADE_S}s ease`,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
     }}>
@@ -29,7 +35,7 @@ export function LevelHint({ kind, dir, top = '24%' }) {
         // Inhale: a ring blooms outward (press and hold). Exhale: it gathers
         // inward (let go).
         <div style={{
-          width: 96, height: 96, borderRadius: '50%',
+          width: RING, height: RING, borderRadius: '50%',
           border: `3px solid ${PRIMARY}`, boxShadow: `0 0 16px ${GLOW}, inset 0 0 16px ${GLOW}`,
           animation: 'level-press 1.8s ease-out infinite',
           animationDirection: reverse ? 'reverse' : 'normal',
@@ -38,16 +44,16 @@ export function LevelHint({ kind, dir, top = '24%' }) {
       {kind === 'tilt' && (
         // A phone rocking from flat (foreshortened) to upright facing you
         // (inhale), or back down (exhale).
-        <div style={{ perspective: 260 }}>
+        <div style={{ perspective: 200 }}>
           <div style={{
-            width: 46, height: 82, borderRadius: 10,
+            width: PHONE_W, height: PHONE_H, borderRadius: 8,
             border: `3px solid ${PRIMARY}`, boxShadow: `0 0 14px ${GLOW}`,
             transformOrigin: '50% 100%',
             animation: 'level-tilt 2.4s ease-in-out infinite',
             animationDirection: reverse ? 'reverse' : 'normal',
             position: 'relative',
           }}>
-            <div style={{ position: 'absolute', bottom: 6, left: '50%', width: 12, height: 3, marginLeft: -6, borderRadius: 2, background: PRIMARY }} />
+            <div style={{ position: 'absolute', bottom: 5, left: '50%', width: 10, height: 2, marginLeft: -5, borderRadius: 1, background: PRIMARY }} />
           </div>
         </div>
       )}

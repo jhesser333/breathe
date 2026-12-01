@@ -46,6 +46,7 @@ When behavior changes, update the matching doc (and this file only if the overvi
 - **Guided Breathing: Tutorial** (`'tutorial'`) — 3 parts with Continue: slider practice, 5-breath counting, then a paced 6-6 start.
 - **Guided Breathing: Box Breathing** (`'box'`) — Inhale, Hold, Exhale, Hold; 6 s each, 4 counts.
 - **Guided Breathing: Slowing Down** (`'slowing'`) — records the user's pace, then ramps it to the target pace (6-6 default, 5-5, 4-6) over 60 s.
+- **Mic Input: Space Ship** (`'ship'`) — runs the Tutorial flow on art J with the mic, see art-spaceship.md.
 - Hidden but still in the code: **Breathe at Your Own Pace** (`'basic'`, a saved one moves to Tutorial), **Paced Breathing** (`'timed'`).
 
 ## Art options (Art Options card order)
@@ -54,12 +55,12 @@ When behavior changes, update the matching doc (and this file only if the overvi
 - **F — Hot Air Balloon** (in progress) — balloon with count pieces in the envelope, cloud gates.
 - **G — Paper Airplane** (in progress) — plane flown by breath and side tilt; bar and ring targets.
 - **H — Balloon** (in progress) — the course moves only when the user exhales through an open door.
-- **J — Space Ship** (in progress) — Blow on the Mic only; blow to fly to a sphere and dock.
+- **J — Space Ship** (in progress) — not an Art Options card any more: the Home mode Mic Input: Space Ship. Blow to fly to a sphere and dock.
 - **I — Input Test** — no art, a readout of tilt and mic values.
 - Hidden but still in the code: **A** (sphere + torus gates), **C** (dissolving sphere + torus/sphere gates), **E** (Rotating Rings; a saved `'e'` moves to D).
 
 ## Controls (Control Options)
-Double Sliders (`'diagonal'`, default), Single Slider, Touch the Screen, Tilt Your Phone, Blow on the Mic. The driven controls write the same slider refs, so everything downstream is unchanged. If tilt or the mic fails, the app falls back to Double Sliders. Hidden but still in the code: Vertical sliders (`'vertical'`, a saved one moves to Diagonal).
+Double Sliders (`'diagonal'`, default), Single Slider, Touch the Screen, Tilt Your Phone. Blow on the Mic (`'blow'`) is only for the Space Ship mode (no card). The driven controls write the same slider refs, so everything downstream is unchanged. If tilt or the mic fails, the app falls back to Double Sliders. Hidden but still in the code: Vertical sliders (`'vertical'`, a saved one moves to Diagonal).
 
 ## Testing defaults
 `src/passcode.js`: passcode `DEMO`. While `RESET_ON_UNLOCK` is true, entering it resets everyone to `TESTING_DEFAULTS` (Levels, Shape D, Double Sliders, 6-6).

@@ -24,6 +24,12 @@ const OPTIONS = [
     label: MODE_LABELS.slowing,
     desc: 'The app gently helps you slow the pace of your breathing',
   },
+  {
+    // Shape j on the mic, whatever Art / Control Options say (App: shipSelected).
+    id: 'ship',
+    label: MODE_LABELS.ship,
+    desc: 'Blow on the mic to fly a ship to a sphere and dock (in progress)',
+  },
 ]
 
 const pillStyle = {
@@ -46,10 +52,10 @@ function modeBtnStyle(selected, palette) {
   }
 }
 
-// Space Ship (j) runs only in the Tutorial for now.
-const SPACE_SHIP_MODES = ['tutorial']
+// The mode cards scroll in a fixed-height box (like Art Options).
+const LIST_HEIGHT = 380
 
-export default function SelectModeScreen({ onStart, onPersonalize, onSliderLayouts, palette, selectedMode, onSelectModeChange, onAnyTap, shapeOption }) {
+export default function SelectModeScreen({ onStart, onPersonalize, onSliderLayouts, palette, selectedMode, onSelectModeChange, onAnyTap }) {
   return (
     <div onPointerDown={onAnyTap} style={{
       position: 'fixed', inset: 0,
@@ -89,20 +95,21 @@ export default function SelectModeScreen({ onStart, onPersonalize, onSliderLayou
         }}>
           MODES
         </h2>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-          {OPTIONS.map(opt => {
-            const blocked = shapeOption === 'j' && !SPACE_SHIP_MODES.includes(opt.id)
-            return (
-              <button
-                key={opt.id}
-                onClick={blocked ? undefined : () => onSelectModeChange(opt.id)}
-                style={{ ...modeBtnStyle(selectedMode === opt.id, palette), ...(blocked ? { opacity: 0.4, cursor: 'default' } : null) }}
-              >
-                <div style={{ fontSize: 17, fontWeight: 500 }}>{opt.label} {selectedMode === opt.id && '✓'}</div>
-                <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 5 }}>{blocked ? 'Not available with Space Ship yet.' : opt.desc}</div>
-              </button>
-            )
-          })}
+        <div style={{
+          width: 320, maxWidth: '100%', height: LIST_HEIGHT,
+          overflowY: 'auto', WebkitOverflowScrolling: 'touch',
+          display: 'flex', flexDirection: 'column', gap: 16,
+        }}>
+          {OPTIONS.map(opt => (
+            <button
+              key={opt.id}
+              onClick={() => onSelectModeChange(opt.id)}
+              style={{ ...modeBtnStyle(selectedMode === opt.id, palette), flexShrink: 0 }}
+            >
+              <div style={{ fontSize: 17, fontWeight: 500 }}>{opt.label} {selectedMode === opt.id && '✓'}</div>
+              <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 5 }}>{opt.desc}</div>
+            </button>
+          ))}
         </div>
       </div>
     </div>
