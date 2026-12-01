@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG,
 } from './levels'
 
 const navPillStyle = {
@@ -1337,7 +1337,7 @@ export default function App() {
   // progress p (0-1) that blooms the background and fades the sound up.
   const newLevelState = () => ({
     id: null, index: -1, breaths: 0, stroke: 'low', low: Infinity, high: -Infinity, p: 0, done: false, doneAt: 0,
-    word: null, cueBreath: 0, wordAt: 0, wordOpacity: -1, lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
+    word: null, cueBreath: 0, hintDir: 'up', wordAt: 0, wordOpacity: -1, lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
   })
   const levelRef = useRef(newLevelState())
   const levelTimersRef = useRef([])
@@ -1407,7 +1407,8 @@ export default function App() {
       const now = performance.now()
       const beta = control === 'tilt' ? getTiltBeta() : null
       // Tilt: moving the phone counts as movement even outside the range.
-      if (beta !== null && (L.lastBeta === null || Math.abs(beta - L.lastBeta) > 1)) {
+      // (Over TILT_MOVE_DEG, so a hand's small shake doesn't keep hiding the cue.)
+      if (beta !== null && (L.lastBeta === null || Math.abs(beta - L.lastBeta) > TILT_MOVE_DEG)) {
         L.lastBeta = beta
         lastMoveTime.current = Date.now()
       }
@@ -1489,7 +1490,10 @@ export default function App() {
       if (L.id && control !== 'blow') {
         const idle = Date.now() - lastMoveTime.current
         const firstBreath = L.id === 'wake' && !L.done && L.breaths < WAKE_CUE_BREATHS
-        if (idle >= (firstBreath ? HINT_PAUSE_MS : HINT_IDLE_MS)) hint = b > 0.6 ? 'down' : 'up'
+        // Hysteresis, so it doesn't flip back and forth around the middle.
+        const lastDir = L.hintDir || 'up'
+        L.hintDir = lastDir === 'down' ? (b < 0.45 ? 'up' : 'down') : (b > 0.75 ? 'down' : 'up')
+        if (idle >= (firstBreath ? HINT_PAUSE_MS : HINT_IDLE_MS)) hint = L.hintDir
       }
       if (hint !== levelHintRef.current) { levelHintRef.current = hint; setLevelHint(hint) }
     }

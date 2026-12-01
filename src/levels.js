@@ -31,3 +31,4 @@ export const TILT_MIN_SPAN_DEG = 15    // smaller learned spans are ignored (kee
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots
 export const HINT_PAUSE_MS = 600       // Wake's first WAKE_CUE_BREATHS breaths: the cue shows after this long still
 export const HINT_IDLE_MS = 5000       // later: the cue comes back after this long still
+export const TILT_MOVE_DEG = 4         // Tilt: a change this big counts as moving (hides the cue)
