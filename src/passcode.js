@@ -11,7 +11,7 @@ export const PASSCODE = 'DEMO'
 // person's last choices.
 export const RESET_ON_UNLOCK = true
 export const TESTING_DEFAULTS = {
-  selectedMode: 'tutorial', // Guided Breathing: Tutorial
+  selectedMode: 'levels',   // Guided Breathing: Levels
   shapeOption: 'd',        // Morphing Sphere that Disappears
   sliderLayout: 'diagonal',
   targetPace: '6-6',       // Slowing Down: 6 in, 6 out

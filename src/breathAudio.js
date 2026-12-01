@@ -386,6 +386,16 @@ export function createAudioEngine() {
       master.gain.linearRampToValueAtTime(on ? 0 : 1, t + fadeS)
     },
 
+    // Levels (Wake): set the master level (0-1) directly, ramped over fadeS.
+    setMasterLevel(level, fadeS = 0.3) {
+      muted = level <= 0
+      if (!ctx || !master) return
+      const t = ctx.currentTime
+      master.gain.cancelScheduledValues(t)
+      master.gain.setValueAtTime(master.gain.value, t)
+      master.gain.linearRampToValueAtTime(Math.min(1, Math.max(0, level)), t + fadeS)
+    },
+
     stopBell(fadeS = BELL_CUT_FADE_S) {
       cutBell(fadeS)
     },

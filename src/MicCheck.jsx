@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { LEVEL_WORDS } from './copy'
 
 // Mic check overlay, shown over the blank cover at the start of sessions that
 // use the mic. The steps run in useBreathControl (stepCal), which writes
@@ -16,6 +17,9 @@ const TEXT = {
   done: 'Got it.',
 }
 const HINT = 'Try a little closer to the mic, or a little harder.'
+// minimal (Levels' Wake): the check runs inside the scene -- only the side
+// columns and a single word, no title, dots, level bar or sentences.
+const WORDS = { quiet: LEVEL_WORDS.micQuiet, inhale: LEVEL_WORDS.micInhale, exhale: LEVEL_WORDS.micBlow }
 
 // Side columns: from under the title area to just above Skip.
 const COLUMN_TOP = '14%'
@@ -25,7 +29,7 @@ const GLOW_W = 16
 const GLOW_SMOOTH_S = 0.35   // the glow's spring-follow time
 const TERTIARY ='var(--live-tertiary-color, #276d8c)'
 
-export default function MicCheck({ statusRef, onSkip, onBell, onBellStop }) {
+export default function MicCheck({ statusRef, onSkip, onBell, onBellStop, minimal = false }) {
   const textRef = useRef(null)
   const hintRef = useRef(null)
   const dotsRef = useRef(null)
@@ -54,7 +58,9 @@ export default function MicCheck({ statusRef, onSkip, onBell, onBellStop }) {
       if (step === 'exhale' && blowing && !lastBlowing) onBellStopRef.current?.()
       lastBlowing = blowing
 
-      const text = TEXT[step === 'finished' ? 'done' : step] || TEXT.wait
+      const text = minimal
+        ? (step === 'exhale' && s && s.hint ? LEVEL_WORDS.micCloser : WORDS[step] || '')
+        : TEXT[step === 'finished' ? 'done' : step] || TEXT.wait
       if (textRef.current && textRef.current.textContent !== text) textRef.current.textContent = text
       if (hintRef.current) hintRef.current.style.opacity = s && s.hint ? 1 : 0
       if (dotsRef.current) {
@@ -87,7 +93,7 @@ export default function MicCheck({ statusRef, onSkip, onBell, onBellStop }) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [statusRef])
+  }, [statusRef, minimal])
 
   return (
     <>
@@ -107,7 +113,14 @@ export default function MicCheck({ statusRef, onSkip, onBell, onBellStop }) {
           }} />
         </div>
       ))}
-      <div style={{
+      {minimal && (
+        <div ref={textRef} style={{
+          position: 'absolute', top: '24%', left: '50%', transform: 'translate(-50%, -50%)',
+          color: 'var(--live-text-color)', fontFamily: 'sans-serif', fontSize: 48, whiteSpace: 'nowrap',
+          textShadow: '0 0 12px var(--live-bg-color, #000)', pointerEvents: 'none', zIndex: 102,
+        }} />
+      )}
+      {!minimal && <div style={{
         position: 'absolute', top: '18%', left: '50%', transform: 'translateX(-50%)',
         width: '92vw', maxWidth: 420, padding: '0 40px', boxSizing: 'border-box',
         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24,
@@ -124,17 +137,17 @@ export default function MicCheck({ statusRef, onSkip, onBell, onBellStop }) {
           <div ref={barRef} style={{ height: '100%', width: 0, background: 'rgb(var(--live-primary-rgb, 141, 177, 161))' }} />
         </div>
         <div ref={hintRef} style={{ fontSize: 18, lineHeight: 1.2, opacity: 0, transition: 'opacity 0.5s ease' }}>{HINT}</div>
-      </div>
+      </div>}
       <button onClick={onSkip} style={{
         position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 80,
-        padding: '12px 20px', borderRadius: 12,
+        padding: minimal ? '8px 14px' : '12px 20px', borderRadius: 12,
         background: 'transparent',
         border: '2px solid rgb(var(--live-primary-rgb, 141, 177, 161))',
         color: 'rgb(var(--live-primary-rgb, 141, 177, 161))', fontSize: 16, fontWeight: 700,
         fontFamily: 'sans-serif', cursor: 'pointer', whiteSpace: 'nowrap',
         pointerEvents: 'auto', zIndex: 102,
       }}>
-        Skip mic check
+        {minimal ? 'Skip' : 'Skip mic check'}
       </button>
     </>
   )

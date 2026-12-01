@@ -49,13 +49,18 @@ import { RESET_ON_UNLOCK, TESTING_DEFAULTS } from './passcode'
 import { EffectComposer, Bloom } from '@react-three/postprocessing'
 import { PALETTES } from './palettes'
 import { BREATH_CYCLE_PALETTES } from './breathCyclePalettes'
-import { MODE_INTRO, TEXT_A, TEXT_B, TEXTS, TEXT_A1_DIAGONAL, TEXT_A2_DIAGONAL, TEXT_B1_DIAGONAL, TEXT_B2_DIAGONAL, TEXT_B3, MODE_LABELS, TUTORIAL, MODE_SCREENS, TEST_BELL_LABEL } from './copy'
+import { MODE_INTRO, TEXT_A, TEXT_B, TEXTS, TEXT_A1_DIAGONAL, TEXT_A2_DIAGONAL, TEXT_B1_DIAGONAL, TEXT_B2_DIAGONAL, TEXT_B3, MODE_LABELS, TUTORIAL, MODE_SCREENS, TEST_BELL_LABEL, LEVEL_WORDS } from './copy'
 import { TARGET_PACES, DEFAULT_TARGET_PACE, BOX_STEP_SECONDS } from './breathPace'
 import { createAudioEngine, BELL_INHALE_EXHALE, BELL_HOLD, BELL_INHALE_GAIN } from './breathAudio'
 import { UI_EDGE, UI_INTERIOR } from './uiColors'
-import { useBreathControl, requestTiltPermission, requestMicAccess } from './useBreathControl'
+import { useBreathControl, requestTiltPermission, requestMicAccess, getTiltBeta, setTiltRange } from './useBreathControl'
 import { useWakeLock } from './useWakeLock'
 import MicCheck from './MicCheck'
+import { LevelHint, LevelBadge } from './LevelHint'
+import {
+  LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS,
+} from './levels'
 
 const navPillStyle = {
   background: UI_INTERIOR,
@@ -358,10 +363,10 @@ export default function App() {
   })
   const [selectedMode, setSelectedModeState] = useState(() => {
     // Own Pace ('basic') is hidden from the picker: move anyone on it to Tutorial.
-    const saved = localStorage.getItem('selectedMode') || 'tutorial'
+    const saved = localStorage.getItem('selectedMode') || 'levels'
     // Space Ship (j) runs only in the Tutorial for now.
     if (localStorage.getItem('shapeOption') === 'j' && localStorage.getItem('sliderLayout') === 'blow') return 'tutorial'
-    return ['tutorial', 'timed', 'slowing', 'box'].includes(saved) ? saved : 'tutorial'
+    return ['levels', 'tutorial', 'timed', 'slowing', 'box'].includes(saved) ? saved : 'levels'
   })
 
   const setShapeOption = useCallback((v) => {
@@ -1318,6 +1323,170 @@ export default function App() {
     tutorialGoBlank('slowing2', MODE_SCREENS.slowing2)
   }, [handleSlowingRecordingDone, tutorialGoBlank])
 
+  // ---- Guided Breathing: Levels ----
+  // id: the level running ('wake' | 'count' | ... | null). Wake: breaths,
+  // stroke state ('low' waiting for an inhale / 'high' waiting for the
+  // exhale) on a signal s (the breath, or the raw tilt on Tilt), and
+  // progress p (0-1) that blooms the background and fades the sound up.
+  const newLevelState = () => ({
+    id: null, index: -1, breaths: 0, stroke: 'low', low: Infinity, high: -Infinity, p: 0, done: false, doneAt: 0,
+    word: null, wordAt: 0, wordOpacity: -1, lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
+  })
+  const levelRef = useRef(newLevelState())
+  const levelTimersRef = useRef([])
+  const [levelIndex, setLevelIndex] = useState(-1)
+  const [levelNameVisible, setLevelNameVisible] = useState(false)
+  const [levelHint, setLevelHint] = useState(null)   // 'up' | 'down' | null
+  const levelHintRef = useRef(null)
+  const levelControlRef = useRef(null)   // the live control (null = sliders)
+  levelControlRef.current = breathControl
+  const clearLevelTimers = useCallback(() => {
+    levelTimersRef.current.forEach(clearTimeout)
+    levelTimersRef.current = []
+  }, [])
+  const levelLater = useCallback((fn, ms) => { levelTimersRef.current.push(setTimeout(fn, ms)) }, [])
+
+  // Level i starts: its dot lights and its name shows for a moment.
+  const startLevel = useCallback((i) => {
+    const L = levelRef.current
+    L.id = LEVELS[i].id
+    L.index = i
+    setLevelIndex(i)
+    setLevelNameVisible(true)
+    levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
+    if (L.id === 'count') {
+      // Count (placeholder until its ghost slots are built): the art's
+      // background mounts and the 5-breath count starts.
+      setTutorialArt('background')
+      breathCountingEnabledRef.current = true
+    }
+  }, [levelLater])
+
+  // Wake done (3 breaths, or the mic check finished): learn the tilt range,
+  // bloom the rest of the way, fade the sound up, then on to Count.
+  const finishWake = useCallback(() => {
+    const L = levelRef.current
+    if (L.id !== 'wake' || L.done) return
+    L.done = true
+    L.doneAt = performance.now()
+    if (L.word) {
+      L.word = null
+      currentMainTextRef.current = ''
+      setTutorialOpacity(null)
+      hideCountText()
+    }
+    if (levelControlRef.current === 'tilt' && L.mins.length >= 2) {
+      const lo = L.mins.reduce((a, x) => a + x, 0) / L.mins.length
+      const hi = L.maxs.reduce((a, x) => a + x, 0) / L.maxs.length
+      const span = hi - lo
+      if (span >= TILT_MIN_SPAN_DEG) setTiltRange(lo + span * TILT_MARGIN, hi - span * TILT_MARGIN)
+    }
+    audioRef.current.setMasterLevel(1, WAKE_BLOOM_S)
+    levelLater(() => startLevel(1), WAKE_NEXT_MS)
+  }, [levelLater, startLevel, hideCountText])
+
+  // Each frame while Levels runs: Wake's breath detection and bloom, its
+  // first-breath words, and the in-world cue (levelHint).
+  useEffect(() => {
+    if (mode !== 'levels') return
+    const dim = new THREE.Color(WAKE_DIM_BG)
+    const full = new THREE.Color(PALETTES.teal.background)
+    let raf = 0
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      const L = levelRef.current
+      const control = levelControlRef.current
+      const b = breathRef.current
+      const now = performance.now()
+      const beta = control === 'tilt' ? getTiltBeta() : null
+      // Tilt: moving the phone counts as movement even outside the range.
+      if (beta !== null && (L.lastBeta === null || Math.abs(beta - L.lastBeta) > 1)) {
+        L.lastBeta = beta
+        lastMoveTime.current = Date.now()
+      }
+      if (L.id === 'wake') {
+        if (!L.done) {
+          // Tilt detects on the raw angle, so a range outside the fixed one still wakes.
+          const sig = beta !== null ? beta * (WAKE_STROKE / WAKE_TILT_STROKE_DEG) : b
+          if (beta !== null) { L.betaMin = Math.min(L.betaMin, beta); L.betaMax = Math.max(L.betaMax, beta) }
+          let partial
+          if (L.stroke === 'low') {
+            L.low = Math.min(L.low, sig)
+            if (sig - L.low >= WAKE_STROKE) { L.stroke = 'high'; L.high = sig }
+            partial = 0.5 * Math.min(1, Math.max(0, (sig - L.low) / (2 * WAKE_STROKE)))
+          } else {
+            L.high = Math.max(L.high, sig)
+            partial = 0.5 + 0.5 * Math.min(1, Math.max(0, (L.high - sig) / (2 * WAKE_STROKE)))
+            if (L.high - sig >= WAKE_STROKE) {
+              L.stroke = 'low'
+              L.low = sig
+              L.breaths++
+              partial = 0
+              if (beta !== null) {
+                L.mins.push(L.betaMin)
+                L.maxs.push(L.betaMax)
+                L.betaMin = beta
+                L.betaMax = beta
+              }
+            }
+          }
+          L.p = Math.max(L.p, Math.min(WAKE_PROGRESS_CAP, (L.breaths + partial) / WAKE_BREATHS))
+          if (control !== 'blow') {
+            // The mic's Wake ends with its mic check (finishMicCheck), and its
+            // sound stays off until then (the check needs quiet).
+            if (L.p - L.lastLevel > 0.02) { L.lastLevel = L.p; audioRef.current.setMasterLevel(L.p, 0.3) }
+            // First breath only: "Inhale" fades as you inhale, "Exhale" as you exhale.
+            let word = null
+            let op = 0
+            if (L.breaths === 0) {
+              if (L.word !== 'exhale' && b < 0.85) {
+                word = 'inhale'
+                op = 1 - THREE.MathUtils.smoothstep(b, 0, 0.9)
+              } else {
+                word = 'exhale'
+                if (L.word !== 'exhale') L.wordAt = now
+                op = Math.min(b, (now - L.wordAt) / DIAG_FADE_IN_MS)
+              }
+            }
+            if (word !== L.word) {
+              L.word = word
+              const text = word === 'inhale' ? LEVEL_WORDS.inhale : word === 'exhale' ? LEVEL_WORDS.exhale : ''
+              currentMainTextRef.current = text
+              if (word) {
+                setTutorialText(text)
+                setTutorialVisible(true)
+                tutorialVisibleRef.current = true
+              } else {
+                setTutorialOpacity(null)
+                setTutorialFadeMs(COUNT_FADE_MS)
+                setTutorialVisible(false)
+                tutorialVisibleRef.current = false
+              }
+              L.wordOpacity = -1
+            }
+            if (word && Math.abs(op - L.wordOpacity) > 0.01) { L.wordOpacity = op; setTutorialOpacity(op) }
+          }
+          if (control !== 'blow' && L.breaths >= WAKE_BREATHS) finishWake()
+        } else {
+          L.p = Math.max(L.p, Math.min(1, WAKE_PROGRESS_CAP + (1 - WAKE_PROGRESS_CAP) * (now - L.doneAt) / (WAKE_BLOOM_S * 1000)))
+        }
+        if (!paletteLerpRef.current) livePaletteRef.current.background.lerpColors(dim, full, L.p)
+      }
+      // The cue: on Wake's first breath after a moment still, later after a
+      // longer stillness. It points the way to go: up from Exhale, down from
+      // Inhale. (Blow on the Mic: the mic check's own cues in Wake, none after.)
+      let hint = null
+      if (L.id && control !== 'blow') {
+        const idle = Date.now() - lastMoveTime.current
+        const firstBreath = L.id === 'wake' && !L.done && L.breaths === 0
+        if (idle >= (firstBreath ? HINT_PAUSE_MS : HINT_IDLE_MS)) hint = b > 0.6 ? 'down' : 'up'
+      }
+      if (hint !== levelHintRef.current) { levelHintRef.current = hint; setLevelHint(hint) }
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [mode, finishWake])
+
   // "Remember to move the sliders..." after TUTORIAL_REMIND_MS still (Tutorial
   // Parts 1 and 2, Slowing Down's recording).
   useEffect(() => {
@@ -1609,6 +1778,7 @@ export default function App() {
       // below, not by user interaction -- "stillness" is meaningless here.
       if (mode === 'box') return
       if (usesScreens(mode)) return   // Tutorial-style modes: own reminder (TUTORIAL_REMIND_MS)
+      if (mode === 'levels') return   // Levels: in-world cues instead (levelHint)
       if (introActiveRef.current) return
       if (mode === 'slowing' && pacedCueStageRef.current === 'captions') return
       if (isDiagonal && diagStageRef.current !== 'done') return
@@ -1805,7 +1975,10 @@ export default function App() {
   // No mic, or the control fell back to Double Sliders: skip the check.
   const micInUse = breathControl === 'blow' || shapeOption === 'i'
   useEffect(() => {
-    if (micCheckKey && (micFailed || !micInUse)) finishMicCheck()
+    if (!micCheckKey || !(micFailed || !micInUse)) return
+    // Levels: no mic means Wake carries on with the sliders (it ends on breaths, not the check).
+    if (modeRef.current === 'levels') afterMicCheckRef.current = null
+    finishMicCheck()
   }, [micCheckKey, micFailed, micInUse, finishMicCheck])
 
   // Keep the screen awake for the whole session (every control).
@@ -1863,6 +2036,12 @@ export default function App() {
     modeRef.current = m
     clearTutorialTimers()
     tutorialRef.current = newTutorialState()
+    clearLevelTimers()
+    levelRef.current = newLevelState()
+    setLevelIndex(-1)
+    setLevelNameVisible(false)
+    levelHintRef.current = null
+    setLevelHint(null)
     setContinueVisible(false)
     setTutorialArt('morph')
     setTutorialPaced(false)
@@ -1941,7 +2120,18 @@ export default function App() {
     clearTimeout(introTimerRef.current)
     const intro = MODE_INTRO[m]
     const openMode = () => {
-    if (m === 'tutorial' && shapeRef.current === 'j') {
+    if (m === 'levels') {
+      // Levels: no cover screen or explanation. Wake starts at once in a dim
+      // world with the Morph only; breathing blooms it (see the Levels loop).
+      introActiveRef.current = false
+      stageRef.current = 'done'
+      diagStageRef.current = 'done'
+      setTutorialAtTop(false)
+      setTutorialOpacity(null)
+      livePaletteRef.current.background.set(WAKE_DIM_BG)
+      revealScene()
+      startLevel(0)
+    } else if (m === 'tutorial' && shapeRef.current === 'j') {
       // Space Ship: no Part 1/2 practice (it has no 5-breath count). Open on
       // Part 3 (Test Bell); its Continue runs the paced start.
       introActiveRef.current = false
@@ -1987,13 +2177,21 @@ export default function App() {
     // Sessions that use the mic open with the mic check (MicCheck); the
     // mode's own opening waits for it, with the app's sound muted.
     afterMicCheckRef.current = null
-    if (sliderLayout === 'blow' || shapeRef.current === 'i') {
+    if (m === 'levels' && sliderLayout === 'blow') {
+      afterMicCheckRef.current = finishWake
+      audioRef.current.setMuted(true, 0.3)
+      micCheckSeqRef.current += 1
+      setMicCheckKey(micCheckSeqRef.current)
+      openMode()
+    } else if (sliderLayout === 'blow' || shapeRef.current === 'i') {
       afterMicCheckRef.current = openMode
       audioRef.current.setMuted(true, 0.3)
       micCheckSeqRef.current += 1
       setMicCheckKey(micCheckSeqRef.current)
     } else {
       setMicCheckKey(0)
+      // Levels: silent at first; Wake's breaths fade the sound up.
+      if (m === 'levels') audioRef.current.setMasterLevel(0, 0)
       openMode()
     }
     if (m === 'timed') pendingGatesFnRef.current = showGatesText
@@ -2001,7 +2199,7 @@ export default function App() {
     setMode(m)
     setModeKey(k => k + 1)
     setScreen('experience')
-  }, [resetSlowingState, showGatesText, isDiagonal, sliderLayout, revealScene, clearTutorialTimers, showTutorialScreen])
+  }, [resetSlowingState, showGatesText, isDiagonal, sliderLayout, revealScene, clearTutorialTimers, showTutorialScreen, clearLevelTimers, startLevel, finishWake])
 
   // Slowing Down: first paced Inhale after recording (see PacedBreathCountStarter).
   const handlePacedCountStart = useCallback(() => {
@@ -2020,6 +2218,11 @@ export default function App() {
     clearTimeout(introTimerRef.current)
     clearTutorialTimers()
     tutorialRef.current = newTutorialState()
+    clearLevelTimers()
+    levelRef.current = newLevelState()
+    setLevelIndex(-1)
+    setLevelHint(null)
+    levelHintRef.current = null
     setContinueVisible(false)
     introActiveRef.current = false
     setTutorialAtTop(false)
@@ -2038,7 +2241,7 @@ export default function App() {
     tutorialVisibleRef.current = false
     setMode(null)
     setScreen('selectMode')
-  }, [clearTutorialTimers])
+  }, [clearTutorialTimers, clearLevelTimers])
 
   // Measures the Home/Restart button (group)'s own rendered height so the
   // sliders can be shifted up to sit flush against its top edge -- avoids
@@ -2130,7 +2333,7 @@ export default function App() {
   }
   // Tutorial: Part 1 shows the Morph only; the paced gates/art mount for Part 3's end.
   const tutorialPacedOn = mode === 'tutorial' && tutorialPaced
-  const showBackgroundArt = mode !== 'tutorial' || tutorialArt === 'background'
+  const showBackgroundArt = (mode !== 'tutorial' && mode !== 'levels') || tutorialArt === 'background'
   const landscapeMode = tutorialPacedOn ? 'slowing' : mode   // landscape speed follows the gates once they run
   const hasGates = mode === 'timed' || mode === 'slowing' || mode === 'box' || tutorialPacedOn
   // Continue sits a little above the Home/Restart buttons' tops; the Part
@@ -2263,7 +2466,8 @@ export default function App() {
           opacity: sceneRevealed ? 1 : 0, transition: `opacity ${SCENE_REVEAL_MS}ms ease`,
         }}>
           {isDiagonal
-            ? <SlidersDiagonal key={sliderResetKey} onLeft={setLeft} onRight={setRight} leftRawRef={leftRawRef} rightRawRef={rightRawRef} shiftUp={sliderShiftUp} disabledRef={slidersDisabledRef} drivenValue={drivenBreath} labelsOnly={shapeOption === 'j' && breathControl === 'blow'} />
+            ? <SlidersDiagonal key={sliderResetKey} onLeft={setLeft} onRight={setRight} leftRawRef={leftRawRef} rightRawRef={rightRawRef} shiftUp={sliderShiftUp} disabledRef={slidersDisabledRef} drivenValue={drivenBreath} labelsOnly={shapeOption === 'j' && breathControl === 'blow'}
+                hint={mode === 'levels' && breathControl !== 'touch' && breathControl !== 'tilt' ? levelHint : null} />
             : <Sliders key={sliderResetKey} onLeft={setLeft} onRight={setRight} leftRawRef={leftRawRef} rightRawRef={rightRawRef} shiftUp={sliderShiftUp} disabledRef={slidersDisabledRef} />}
         </div>
         <div style={{ position: 'absolute', top: MODE_CAPTION_TOP, left: '50%', transform: 'translateX(-50%)' }}>
@@ -2291,9 +2495,12 @@ export default function App() {
                   }} />
         )}
         {shapeOption === 'i' && !micCheckKey && <InputTestReadout readoutRef={inputReadoutRef} />}
+        {mode === 'levels' && (breathControl === 'touch' || breathControl === 'tilt') && <LevelHint kind={breathControl} dir={levelHint} />}
+        {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} name={LEVELS[levelIndex]?.name}
+          nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12} />}
         {micCheckKey > 0 && <MicCheck statusRef={micCheckStatusRef} onSkip={finishMicCheck}
           onBell={(kind) => audioRef.current.testBell(BELL_INHALE_EXHALE, kind === 'inhale' ? BELL_INHALE_GAIN : 1)}
-          onBellStop={() => audioRef.current.stopBell()} />}
+          onBellStop={() => audioRef.current.stopBell()} minimal={mode === 'levels'} />}
         <TutorialText region={tutorialScreenRegion} topPx={tutorialAtTop ? MODE_CAPTION_TOP + ((MODE_LABELS[mode] || '').includes(': ') ? 4 : 3) * MODE_CAPTION_LINE_PX + INTRO_EXTRA_LINES * TEXT_SIZE_INTRO * 1.2 : null} text={tutorialText} visible={tutorialVisible} opacity={tutorialOpacity} fadeMs={tutorialFadeMs}
           size={tutorialAtTop ? TEXT_SIZE_INTRO
             : (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale || tutorialText === TEXTS.boxHold) ? TEXT_SIZE_CAPTION

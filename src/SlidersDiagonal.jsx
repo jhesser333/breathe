@@ -57,7 +57,14 @@ const holdStyle = (key) => ({
   textShadow: 'var(--hold-label-glow, none)',
 })
 
-function DiagonalTrack({ sliderRef, value, side, labelsOnly }) {
+// Levels hint (hint 'up' / 'down'): a soft comet of light runs along both
+// tracks toward the end to move to, looping. pathLength 100 normalizes the dash.
+const COMET_LEN = 18
+const COMET_S = 1.8
+const HINT_FADE_S = 0.6
+const cometCss = `@keyframes slider-comet { from { stroke-dashoffset: ${COMET_LEN}; } to { stroke-dashoffset: -100; } }`
+
+function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint }) {
   const isLeft = side === 'left'
   const w = CURVE_BOX_W, h = CURVE_BOX_H
 
@@ -121,6 +128,14 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly }) {
           <path d={pathD} style={{ stroke: UI_FILL }} strokeWidth={TRACK_THICKNESS}
                 strokeLinecap="round" fill="none"
                 strokeDasharray={`${dashLength} ${totalLength}`} strokeDashoffset={0} />
+          <path d={pathD} pathLength={100} stroke={UI_THUMB} strokeWidth={TRACK_THICKNESS * 0.5}
+                strokeLinecap="round" fill="none" strokeDasharray={`${COMET_LEN} 200`}
+                style={{
+                  opacity: hint ? 0.9 : 0, transition: `opacity ${HINT_FADE_S}s ease`,
+                  filter: `drop-shadow(0 0 6px ${UI_THUMB_GLOW})`,
+                  animation: `slider-comet ${COMET_S}s ease-in-out infinite`,
+                  animationDirection: hint === 'down' ? 'reverse' : 'normal',
+                }} />
         </svg>
         <div style={{
           position: 'absolute',
@@ -141,7 +156,8 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly }) {
 // driving the breath, so the thumbs show it and the tracks ignore touches.
 // labelsOnly (Space Ship on the mic): hide the tracks and thumbs; one
 // "inhale" over "exhale" stacked between Home and Restart.
-export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawRef, shiftUp = 0, disabledRef = null, drivenValue = null, labelsOnly = false }) {
+// hint ('up' | 'down' | null): Levels' in-world cue, see DiagonalTrack.
+export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawRef, shiftUp = 0, disabledRef = null, drivenValue = null, labelsOnly = false, hint = null }) {
   const driven = drivenValue !== null
   const drivenRef = useRef(driven)
   drivenRef.current = driven
@@ -160,8 +176,9 @@ export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawR
 
   return (
     <div style={{ position: 'absolute', inset: 0, transform: `translateY(-${shiftUp}px)` }}>
-      <DiagonalTrack sliderRef={leftRef} value={leftVal} side="left" labelsOnly={labelsOnly} />
-      <DiagonalTrack sliderRef={rightRef} value={rightVal} side="right" labelsOnly={labelsOnly} />
+      <style>{cometCss}</style>
+      <DiagonalTrack sliderRef={leftRef} value={leftVal} side="left" labelsOnly={labelsOnly} hint={hint} />
+      <DiagonalTrack sliderRef={rightRef} value={rightVal} side="right" labelsOnly={labelsOnly} hint={hint} />
       {labelsOnly ? (
         <>
           <span style={{ ...inhaleLabelLook, bottom: STACK_INHALE_BOTTOM - shiftUp, left: '50%', transform: 'translateX(-50%)' }}>

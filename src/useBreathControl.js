@@ -60,6 +60,14 @@ const CAL_MAX_BLOW_S = 20         // safety cap: nothing past this is recorded
 const CAL_HINT_S = 10             // no blow this long: suggest closer / harder
 const CAL_DONE_MS = 1200          // "Got it" shows this long
 
+// Tilt range (degrees of beta for full Exhale / full Inhale). Levels' Wake
+// learns each person's own range (setTiltRange); until then the fixed one.
+let tiltExhaleDeg = TILT_EXHALE_DEG
+let tiltInhaleDeg = TILT_INHALE_DEG
+let lastTiltBeta = null   // newest raw beta, for Wake's range learning
+export function getTiltBeta() { return lastTiltBeta }
+export function setTiltRange(exhaleDeg, inhaleDeg) { tiltExhaleDeg = exhaleDeg; tiltInhaleDeg = inhaleDeg }
+
 // The last mic check's result, kept across sessions (Skip keeps it).
 let blowProfile = null   // { bands, template, matchOn, matchOff, levelOn, levelOff, range, toneMax, jitterMax }
 
@@ -257,10 +265,11 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
       if (e.beta === null || e.beta === undefined) return
       gotTilt = true
       tiltBeta = e.beta
+      lastTiltBeta = e.beta
       const fromFlat = Math.abs(e.beta)
       if (fromFlat <= FLAT_ON_DEG) flatOpen = true
       else if (fromFlat >= FLAT_OFF_DEG) flatOpen = false
-      tiltTarget =Math.min(1, Math.max(0, (e.beta - TILT_EXHALE_DEG) / (TILT_INHALE_DEG - TILT_EXHALE_DEG)))
+      tiltTarget =Math.min(1, Math.max(0, (e.beta - tiltExhaleDeg) / (tiltInhaleDeg - tiltExhaleDeg)))
     }
 
     const opts = { passive: true }

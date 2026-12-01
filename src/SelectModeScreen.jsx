@@ -5,6 +5,11 @@ import StartButton from './StartButton'
 // from the picker but still fully implemented.
 const OPTIONS = [
   {
+    id: 'levels',
+    label: MODE_LABELS.levels,
+    desc: 'Start here: learn by playing, one level at a time',
+  },
+  {
     id: 'tutorial',
     label: MODE_LABELS.tutorial,
     desc: 'Try this first to learn how things work',

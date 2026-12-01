@@ -11,7 +11,7 @@ Deployed: https://breathe-omega-ivory.vercel.app/ (Vercel auto-deploys on push t
 |---|---|
 | `docs/controls.md` | Slider value semantics, Diagonal slider geometry, Control Options, driven controls (single/touch/tilt), Blow on the Mic detector + mic check, Input Test |
 | `docs/audio.md` | `breathAudio.js`: slider/pace pairs, bells, groups, home loop, iOS resume |
-| `docs/modes.md` | Tutorial, Box Breathing, Slowing Down (recording, ramp, target pace), hidden Own Pace / Paced Breathing |
+| `docs/modes.md` | Levels, Tutorial, Box Breathing, Slowing Down (recording, ramp, target pace), hidden Own Pace / Paced Breathing |
 | `docs/tutorial-text.md` | All tutorial/caption text rules, fades, 5-count tutorial, idle re-show |
 | `docs/screens.md` | Passcode, Home, option screens, nav, palettes and live UI colors, background derivation |
 | `docs/scene-and-gates.md` | Morph material, shared gate behavior, road ties, camera/lights/bloom, axes |
@@ -42,7 +42,8 @@ When behavior changes, update the matching doc (and this file only if the overvi
 - **Palette naming**: `primaryColor` / `secondaryColor` / `tertiaryColor` (scene), `background`, `textColor` / `headerColor` / `subheaderColor` (UI).
 
 ## Modes (picker order)
-- **Guided Breathing: Tutorial** (`'tutorial'`, default) — 3 parts with Continue: slider practice, 5-breath counting, then a paced 6-6 start.
+- **Guided Breathing: Levels** (`'levels'`, default) — learn by playing: Wake, Count, Listen, Slow, no cover screens or Continue. Only Wake is built; after it the session breathes freely with the count on.
+- **Guided Breathing: Tutorial** (`'tutorial'`) — 3 parts with Continue: slider practice, 5-breath counting, then a paced 6-6 start.
 - **Guided Breathing: Box Breathing** (`'box'`) — Inhale, Hold, Exhale, Hold; 6 s each, 4 counts.
 - **Guided Breathing: Slowing Down** (`'slowing'`) — records the user's pace, then ramps it to the target pace (6-6 default, 5-5, 4-6) over 60 s.
 - Hidden but still in the code: **Breathe at Your Own Pace** (`'basic'`, a saved one moves to Tutorial), **Paced Breathing** (`'timed'`).
@@ -61,7 +62,7 @@ When behavior changes, update the matching doc (and this file only if the overvi
 Double Sliders (`'diagonal'`, default), Single Slider, Touch the Screen, Tilt Your Phone, Blow on the Mic. The driven controls write the same slider refs, so everything downstream is unchanged. If tilt or the mic fails, the app falls back to Double Sliders. Hidden but still in the code: Vertical sliders (`'vertical'`, a saved one moves to Diagonal).
 
 ## Testing defaults
-`src/passcode.js`: passcode `DEMO`. While `RESET_ON_UNLOCK` is true, entering it resets everyone to `TESTING_DEFAULTS` (Tutorial, Shape D, Double Sliders, 6-6).
+`src/passcode.js`: passcode `DEMO`. While `RESET_ON_UNLOCK` is true, entering it resets everyone to `TESTING_DEFAULTS` (Levels, Shape D, Double Sliders, 6-6).
 
 ## Tech stack
 - React Three Fiber + Three.js, @react-three/drei, @react-three/postprocessing v2 (Bloom)

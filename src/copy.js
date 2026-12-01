@@ -1,4 +1,5 @@
 export const MODE_LABELS = {
+  levels: 'Guided Breathing: Levels',
   tutorial: 'Guided Breathing: Tutorial',
   basic: 'Breathe at Your Own Pace',
   timed: 'Paced Breathing',
@@ -77,4 +78,15 @@ export const TEXTS = {
   shipInhaleB: 'Exhale for about six seconds to reach a sphere.',
   shipChoose: 'Tilt your phone to choose a sphere.',
   shipBlow: 'Tilt your phone flat and blow on the mic.',
+}
+
+// Levels mode (App.jsx, levelRef): single in-world words only.
+export const LEVEL_WORDS = {
+  inhale: 'Inhale',
+  exhale: 'Exhale',
+  // Blow on the Mic: the mic check runs inside Wake (MicCheck minimal).
+  micQuiet: 'Quiet',
+  micInhale: 'Inhale',
+  micBlow: 'Blow',
+  micCloser: 'Closer',
 }
