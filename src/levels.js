@@ -1,8 +1,7 @@
 // Guided Breathing: Levels (mode 'levels'). Each level teaches one idea
 // inside the world; the next grows out of it with no cover screen or
-// Continue button. Only Wake is built so far: after it, the session breathes
-// freely with the 5-breath count on (Count's ghost slots, Listen and Slow
-// come next). See docs/modes.md.
+// Continue button. Wake and Count are built; after Count the session breathes
+// freely with the count on (Listen and Slow come next). See docs/modes.md.
 export const LEVELS = [
   { id: 'wake', name: 'Wake' },     // your input is your breath: the world lights up
   { id: 'count', name: 'Count' },   // breaths build something (5-breath cycle)
@@ -26,6 +25,10 @@ export const WAKE_NEXT_MS = 3000       // done -> next level starts this long af
 // range used is pulled in by TILT_MARGIN of its span at each end.
 export const TILT_MARGIN = 0.1
 export const TILT_MIN_SPAN_DEG = 15    // smaller learned spans are ignored (keeps the old range)
+
+// Count
+export const COUNT_CYCLES = 2          // 5-breath cycles to complete the level (10 breaths)
+export const COUNT_NEXT_MS = 4000      // last cycle's fall starts -> the next level's dot lights
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots

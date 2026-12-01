@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
 } from './levels'
 
 const navPillStyle = {
@@ -1346,6 +1346,7 @@ export default function App() {
   const [levelHint, setLevelHint] = useState(null)   // 'up' | 'down' | null
   const levelHintRef = useRef(null)
   const levelControlRef = useRef(null)   // the live control (null = sliders)
+  const countGhostsRef = useRef(false)   // Count level: MorphC shows the pieces still to come
   levelControlRef.current = breathControl
   const clearLevelTimers = useCallback(() => {
     levelTimersRef.current.forEach(clearTimeout)
@@ -1362,10 +1363,12 @@ export default function App() {
     setLevelNameVisible(true)
     levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
     if (L.id === 'count') {
-      // Count (placeholder until its ghost slots are built): the art's
-      // background mounts and the 5-breath count starts.
+      // Count: the art's background mounts and the 5-breath count starts,
+      // with ghost slots (Sphere D) showing the 5 breaths ahead. Done after
+      // COUNT_CYCLES cycles (handleBreathCountEvent).
       setTutorialArt('background')
       breathCountingEnabledRef.current = true
+      countGhostsRef.current = true
     }
   }, [levelLater])
 
@@ -1520,6 +1523,17 @@ export default function App() {
   // a cycle's pieces go away (breath 5's Exhale). Each text shows on its
   // breath and fades out on the next one.
   const handleBreathCountEvent = useCallback((type, cycle, n) => {
+    // Levels' Count: complete as its last cycle's pieces fall. The ghosts fade,
+    // and the next dot (Listen, not built yet) lights once the fall has played;
+    // the count carries on.
+    const L = levelRef.current
+    if (L.id === 'count') {
+      if (type === 'cycleDone' && cycle === COUNT_CYCLES - 1) {
+        countGhostsRef.current = false
+        levelLater(() => startLevel(2), COUNT_NEXT_MS)
+      }
+      return
+    }
     // Tutorial Part 2: after 10 breaths (2 count cycles), on to Part 3.
     if (tutorialRef.current.part === 'count') {
       if (type === 'cycleDone' && cycle === 1) tutorialGoBlank('part3', TUTORIAL.part3)
@@ -1542,7 +1556,7 @@ export default function App() {
         ct.active = false
       }
     }
-  }, [showCountText, hideCountText, tutorialGoBlank])
+  }, [showCountText, hideCountText, tutorialGoBlank, levelLater, startLevel])
 
   const handlePacedPhase = useCallback((phase) => {
     const stage = pacedCueStageRef.current
@@ -2055,6 +2069,7 @@ export default function App() {
     tutorialRef.current = newTutorialState()
     clearLevelTimers()
     levelRef.current = newLevelState()
+    countGhostsRef.current = false
     setLevelIndex(-1)
     setLevelNameVisible(false)
     levelHintRef.current = null
@@ -2379,7 +2394,7 @@ export default function App() {
         <PaceAudioDriver audioRef={audioRef} getPaceProgress={getPaceProgress} getBellPhase={getBellPhase} />
         {shapeOption === 'd' && <CameraVerticalShift />}
         {shapeOption === 'f' && <CameraVerticalShift lowerWorldUnits={4} />}
-        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
+        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countGhostsRef={countGhostsRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
         {showBackgroundArt && shapeOption === 'b' && <LandscapeB mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} landscapeIndexRef={landscapeIndexRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && shapeOption === 'h' && (
           <BalloonCourseH leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} isBox={mode === 'box'} spawnIntervalRef={spawnIntervalRef}

@@ -392,6 +392,16 @@ const BREATH_FADE_RATE = BREATH_MAX_ALPHA / BREATH_FADE_IN_DURATION_S  // alpha/
 // Inhale starts and fades in on its own clock over this long (smoothstepped),
 // with no failed state -- reversing early doesn't undo it.
 const USER_APPEAR_S = 1
+// Levels' Count level (countGhostsRef on): the active set's pieces not yet
+// counted show as faint "ghosts" at their spots, the next one breathing
+// softly, so the 5 breaths ahead are visible. Fractions of each piece's own
+// max alpha / emissive; the ghosts fade in over GHOST_FADE_S as a set
+// activates and when the level turns them on or off.
+const GHOST_ALPHA = 0.12
+const GHOST_EMISSIVE = 0.25
+const GHOST_PULSE_GAIN = 1.2      // the next piece rises to GHOST_ALPHA x (1 + this)
+const GHOST_PULSE_S = 2.4         // its soft pulse period
+const GHOST_FADE_S = 1.5
 // "Backlight" glow: rather than relying on transparent-object draw order
 // (which didn't reliably show the rings through the Morph's own surface),
 // each ring's position/intensity is fed into the Morph's own fragment
@@ -522,7 +532,7 @@ function sampleSpherePositions(count) {
   return positions
 }
 
-export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent }) {
+export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, countGhostsRef }) {
   const groupRef = useRef()
   const matRef = useRef()
 
@@ -557,6 +567,9 @@ export default function MorphC({ rightVal, palette, shapeOption, breathCountingE
   const breathExtremeRef = useRef(0)
   const breathArmedRef = useRef(true)
   const breathActiveSetRef = useRef(0)   // set currently counting
+  const ghostOnRef = useRef(0)            // Count level ghosts: 0 off -> 1 on (eased)
+  const ghostSetRef = useRef({ set: -1, t: 0 })
+  const ghostShownRef = useRef(false)   // the set the ghosts are on, and when it took over
   const breathSetFallingRef = useRef(new Array(BREATH_SET_COUNT).fill(false))
   const breathFallStartTimesRef = useRef(new Array(BREATH_TOTAL).fill(null))
   const breathFallSpinRef = useRef(new Array(BREATH_TOTAL).fill(null))
@@ -1170,6 +1183,7 @@ float dissolveHash(vec3 p) {
           const activeIdx = base + breathLockedCountRef.current
           breathAppearStartRef.current[activeIdx] = now
           breathMaterials[activeIdx].opacity = 0
+          breathMaterials[activeIdx].emissiveIntensity = emissiveMultFor(activeIdx)   // back from its ghost level
           startAppearSpin(activeIdx)
           breathEventFiredRef.current = breathCycleIndexRef.current + ':' + breathLockedCountRef.current
           if (onBreathCountEvent) onBreathCountEvent('breath', breathCycleIndexRef.current, breathLockedCountRef.current + 1)
@@ -1240,6 +1254,31 @@ float dissolveHash(vec3 p) {
         breathSetFallingRef.current[next] = false   // only with very fast breathing: snap it back
         activateBreathSet(next)
         breathLockedCountRef.current = 0
+      }
+    }
+
+    // Count level ghosts (see GHOST_*): the pieces still to come, faint, the
+    // next one pulsing. Slider-driven counting only.
+    {
+      const want = countGhostsRef && countGhostsRef.current && countingEnabled && userDriven ? 1 : 0
+      const step = delta / GHOST_FADE_S
+      ghostOnRef.current = Math.min(1, Math.max(0, ghostOnRef.current + THREE.MathUtils.clamp(want - ghostOnRef.current, -step, step)))
+      const set = breathActiveSetRef.current
+      if (ghostSetRef.current.set !== set) ghostSetRef.current = { set, t: now }
+      const g = ghostOnRef.current * THREE.MathUtils.smoothstep((now - ghostSetRef.current.t) / GHOST_FADE_S, 0, 1)
+      // (One last pass once g reaches 0 clears them; untouched otherwise.)
+      const shown = g > 0 || ghostShownRef.current
+      ghostShownRef.current = g > 0
+      if (shown && countingEnabled && userDriven && !breathSetFallingRef.current[set]) {
+        const base = set * BREATH_RING_COUNT
+        const locked = breathLockedCountRef.current
+        for (let k = locked; k < BREATH_RING_COUNT; k++) {
+          const i = base + k
+          if (breathAppearStartRef.current[i] !== null) continue
+          const pulse = k === locked ? 0.5 - 0.5 * Math.cos((2 * Math.PI * now) / GHOST_PULSE_S) : 0
+          breathMaterials[i].opacity = maxAlphaFor(i) * GHOST_ALPHA * (1 + GHOST_PULSE_GAIN * pulse) * g
+          breathMaterials[i].emissiveIntensity = emissiveMultFor(i) * GHOST_EMISSIVE
+        }
       }
     }
 
