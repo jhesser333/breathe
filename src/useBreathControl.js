@@ -277,6 +277,9 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
     window.addEventListener('pointermove', onMove, opts)
     window.addEventListener('pointerup', onUp, opts)
     window.addEventListener('pointercancel', onUp, opts)
+    // Holding the screen is the control: no long-press menu (copy, etc.).
+    const onContextMenu = (e) => e.preventDefault()
+    window.addEventListener('contextmenu', onContextMenu)
     let tiltTimer = null
     if (useTilt) window.addEventListener('deviceorientation', onTilt)
     if (control === 'tilt') {
@@ -512,6 +515,7 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('deviceorientation', onTilt)
       if (useMic) releaseMic()
       if (blowRef) blowRef.current = 0

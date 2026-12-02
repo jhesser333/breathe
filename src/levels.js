@@ -12,7 +12,7 @@ export const LEVELS = [
 // Wake
 // Touch / Tilt cue: its center sits this far above the slider box's bottom
 // (box px from the top = 80, in the gap between the tracks; see LevelHint).
-export const HINT_GAP_BOTTOM = 136
+export const HINT_GAP_BOTTOM = 174   // 136 + ~1 cm (38 CSS px) higher
 export const WAKE_BREATHS = 3          // breaths to wake the world (Blow on the Mic: the mic check's 3 blows)
 export const WAKE_CUE_BREATHS = 2     // Inhale/Exhale words and the quick cue last this many breaths
 export const WAKE_STROKE = 0.25        // a breath = an inhale then an exhale each at least this far (0-1)
