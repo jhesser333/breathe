@@ -1,12 +1,10 @@
 // Guided Breathing: Levels (mode 'levels'). Each level teaches one idea
 // inside the world; the next grows out of it with no cover screen or
-// Continue button. Wake, Count and Listen are built; after Listen the pace
-// carries on at the user's own pace (Slow comes next). See docs/modes.md.
+// Continue button. See docs/modes.md.
 export const LEVELS = [
-  { id: 'wake', name: 'Wake' },     // your input is your breath: the world lights up
+  { id: 'wake', name: 'Breathe' },  // your input is your breath: the world lights up (id 'wake' kept in code)
   { id: 'count', name: 'Count' },   // breaths build something (5-breath cycle)
-  { id: 'listen', name: 'Listen' }, // the bell and pace rings keep time
-  { id: 'slow', name: 'Slow' },     // the pace eases to the target
+  { id: 'sync', name: 'Sync' },     // the bell and pace rings keep time at 6-6
 ]
 
 // Wake
@@ -30,24 +28,17 @@ export const TILT_MIN_SPAN_DEG = 15    // smaller learned spans are ignored (kee
 export const COUNT_CYCLES = 2          // 5-breath cycles to complete the level (10 breaths)
 export const COUNT_NEXT_MS = 4000      // last cycle's fall starts -> the next level's dot lights
 
-// Listen: the bell and pace rings start at the user's own pace, measured
-// from their breath turnarounds in Wake and Count (median of the last
-// PACE_SAMPLES inhales / exhales, each clamped to PACE_MIN_S..PACE_MAX_S; 4 s
-// if there aren't enough), on their next inhale. A paced breath is "in sync"
-// when the breath tracked the pace closely enough on average over it.
+// Sync: the bell and pace rings at 6 s in / 6 s out, starting on the
+// user's next inhale (a turnaround past PACE_DEADBAND). The rings shimmer
+// while the breath tracks the pace; it carries on with no end.
 export const PACE_DEADBAND = 0.08
-export const PACE_SAMPLES = 4
-export const PACE_MIN_S = 2
-export const PACE_MAX_S = 10
-export const PACE_FALLBACK_S = 4
+export const SYNC_INHALE_S = 6
+export const SYNC_EXHALE_S = 6
 export const SYNC_TOLERANCE = 0.35     // |breath - pace| at which the moment's sync reaches 0 (1 = exact)
 export const SYNC_SMOOTH_S = 0.6       // the shimmer follows sync with this time constant
-export const SYNC_BREATH_MIN = 0.6     // a paced breath with average sync at least this counts as in sync
-export const LISTEN_SYNC_BREATHS = 5   // in-sync breaths to complete Listen
-export const LISTEN_WORD_BREATHS = 2   // "Inhale" / "Exhale" with the bells for this many paced breaths
-export const LISTEN_WORD_FADE_MS = 800
-export const LISTEN_WORD_SHOW_FRAC = 0.7   // each word fades out at this fraction of its phase
-export const LISTEN_NEXT_MS = 2000     // Listen complete -> the next level's dot lights
+export const SYNC_WORD_BREATHS = 2     // "Inhale" / "Exhale" with the bells for this many paced breaths
+export const SYNC_WORD_FADE_MS = 800
+export const SYNC_WORD_SHOW_FRAC = 0.7 // each word fades out at this fraction of its phase
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots

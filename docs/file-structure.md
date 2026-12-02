@@ -83,7 +83,7 @@ Files not in the tree above (each described in the doc named):
   uiColors.js               — shared experience-screen UI colors (screens.md)
   useBreathControl.js       — driven controls: single slider, touch, tilt, blow on the mic (controls.md)
   MicCheck.jsx              — mic check overlay (controls.md); `minimal` = Levels' Wake version (columns + one word)
-  levels.js                 — Levels mode: the level list and Wake's constants (modes.md)
+  levels.js                 — Levels mode: the level list (Breathe, Count, Sync) and their constants (modes.md)
   LevelHint.jsx             — Levels' in-world cues: LevelHint (touch ring / tilting phone) and LevelBadge (level dots + name)
   InputTestReadout.jsx      — Input Test art's readout (controls.md)
   PasscodeScreen.jsx, passcode.js — passcode gate and TESTING_DEFAULTS (screens.md)

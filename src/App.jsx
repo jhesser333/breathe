@@ -60,8 +60,8 @@ import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
   TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
-  PACE_DEADBAND, PACE_SAMPLES, PACE_MIN_S, PACE_MAX_S, PACE_FALLBACK_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_BREATH_MIN,
-  LISTEN_SYNC_BREATHS, LISTEN_WORD_BREATHS, LISTEN_WORD_FADE_MS, LISTEN_WORD_SHOW_FRAC, LISTEN_NEXT_MS,
+  PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S,
+  SYNC_WORD_BREATHS, SYNC_WORD_FADE_MS, SYNC_WORD_SHOW_FRAC,
 } from './levels'
 
 const navPillStyle = {
@@ -1340,10 +1340,10 @@ export default function App() {
   const newLevelState = () => ({
     id: null, index: -1, breaths: 0, stroke: 'low', low: Infinity, high: -Infinity, p: 0, done: false, doneAt: 0,
     word: null, cueBreath: 0, hintDir: 'up', wordAt: 0, wordOpacity: -1, lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
-    // Listen: the user's own pace (turnarounds -> inhale / exhale seconds),
-    // then the paced breath's phase, and how in step each paced breath was.
-    pace: { dir: 0, extreme: null, turnT: 0, inhales: [], exhales: [] },
-    paceStarted: false, phase: null, phaseT: 0, pacedBreaths: 0, synced: 0, syncSum: 0, syncN: 0, lastT: 0, listenDone: false,
+    // Sync: the breath's turnarounds (to start the pace on an inhale), then
+    // the paced breath's phase.
+    pace: { dir: 0, extreme: null },
+    paceStarted: false, phase: null, phaseT: 0, pacedBreaths: 0, lastT: 0,
     // The control cue's schedule (see CUE_* in levels.js): its own inhale-start
     // tracker, the intro (full through Count's first breaths), its opacity, and
     // a reminder's breaths held at full.
@@ -1358,7 +1358,7 @@ export default function App() {
   const [levelHintOpacity, setLevelHintOpacity] = useState(1)   // the cue's schedule step (1, 0.75, ... 0)
   const levelHintOpacityRef = useRef(1)
   const levelControlRef = useRef(null)   // the live control (null = sliders)
-  const syncRef = useRef(0)              // Listen on: 0-1 how in step the breath is with the pace (rings shimmer)
+  const syncRef = useRef(0)              // Sync: 0-1 how in step the breath is with the pace (rings shimmer)
   levelControlRef.current = breathControl
   const clearLevelTimers = useCallback(() => {
     levelTimersRef.current.forEach(clearTimeout)
@@ -1381,20 +1381,12 @@ export default function App() {
       setTutorialArt('background')
       breathCountingEnabledRef.current = true
     }
-    if (L.id === 'listen') {
-      // Listen: the bell and pace rings at the user's own pace (measured in
-      // Wake and Count), starting on their next inhale (the Levels loop).
-      const median = (xs) => {
-        if (xs.length < 2) return PACE_FALLBACK_S
-        const v = xs.slice().sort((a, b) => a - b)
-        const m = v.length >> 1
-        return Math.min(PACE_MAX_S, Math.max(PACE_MIN_S, v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2))
-      }
-      const inhale = median(L.pace.inhales)
-      const exhale = median(L.pace.exhales)
-      inhaleSecondsRef.current = inhale
-      exhaleSecondsRef.current = exhale
-      spawnIntervalRef.current = inhale + exhale
+    if (L.id === 'sync') {
+      // Sync: the bell and pace rings at 6-6, starting on the user's next
+      // inhale (the Levels loop).
+      inhaleSecondsRef.current = SYNC_INHALE_S
+      exhaleSecondsRef.current = SYNC_EXHALE_S
+      spawnIntervalRef.current = SYNC_INHALE_S + SYNC_EXHALE_S
       L.paceStarted = false
       setTutorialPaced(true)   // mounts the gates / pace rings, idle until gatesEnabledRef
     }
@@ -1422,15 +1414,6 @@ export default function App() {
     audioRef.current.setMasterLevel(1, WAKE_BLOOM_S)
     levelLater(() => startLevel(1), WAKE_NEXT_MS)
   }, [levelLater, startLevel, hideCountText])
-
-  // Listen complete (LISTEN_SYNC_BREATHS in step): the next dot lights; the
-  // pace carries on at the user's own pace (Slow isn't built yet).
-  const finishListen = useCallback(() => {
-    const L = levelRef.current
-    if (L.listenDone) return
-    L.listenDone = true
-    levelLater(() => startLevel(3), LISTEN_NEXT_MS)
-  }, [levelLater, startLevel])
 
   // Each frame while Levels runs: Wake's breath detection and bloom, its
   // first-breath words, and the in-world cue (levelHint).
@@ -1523,7 +1506,7 @@ export default function App() {
         }
         if (!paletteLerpRef.current) livePaletteRef.current.background.lerpColors(dim, full, L.p)
       }
-      // The user's own pace, from their turnarounds (deadband), until Listen's pace starts.
+      // The breath's turnarounds (deadband), until Sync's pace starts.
       const nowS = now / 1000
       const dt = L.lastT ? Math.min(0.1, nowS - L.lastT) : 0
       L.lastT = nowS
@@ -1540,18 +1523,12 @@ export default function App() {
         } else if (b - pr.extreme > PACE_DEADBAND) turned = 'inhale'
         else if (pr.extreme - b > PACE_DEADBAND) turned = 'exhale'
         if (turned) {
-          const list = turned === 'inhale' ? pr.exhales : pr.inhales   // the phase that just ended
-          if (pr.dir !== 0 && pr.turnT) {
-            list.push(nowS - pr.turnT)
-            if (list.length > PACE_SAMPLES) list.shift()
-          }
           pr.dir = turned === 'inhale' ? 1 : -1
           pr.extreme = b
-          pr.turnT = nowS
         }
       }
-      // Listen: the pace starts on the user's next inhale (first bell, rings).
-      if (L.id === 'listen' && !L.paceStarted && turned === 'inhale') {
+      // Sync: the pace starts on the user's next inhale (first bell, rings).
+      if (L.id === 'sync' && !L.paceStarted && turned === 'inhale') {
         L.paceStarted = true
         L.phase = 'exhale'
         L.phaseT = nowS
@@ -1565,22 +1542,13 @@ export default function App() {
         if (ph !== L.phase) {
           L.phase = ph
           L.phaseT = nowS
-          if (ph === 'inhale') {
-            // A paced breath just ended: was it in step?
-            if (L.pacedBreaths > 0 && L.syncN > 0 && L.syncSum / L.syncN >= SYNC_BREATH_MIN) {
-              L.synced++
-              if (L.id === 'listen' && L.synced >= LISTEN_SYNC_BREATHS) finishListen()
-            }
-            L.pacedBreaths++
-            L.syncSum = 0
-            L.syncN = 0
-          }
+          if (ph === 'inhale') L.pacedBreaths++
           // The first paced breaths: the word fades in with its bell.
-          if (L.pacedBreaths <= LISTEN_WORD_BREATHS) {
+          if (L.pacedBreaths <= SYNC_WORD_BREATHS) {
             const text = ph === 'inhale' ? LEVEL_WORDS.inhale : LEVEL_WORDS.exhale
             currentMainTextRef.current = text
             setTutorialOpacity(null)
-            setTutorialFadeMs(LISTEN_WORD_FADE_MS)
+            setTutorialFadeMs(SYNC_WORD_FADE_MS)
             setTutorialText(text)
             setTutorialVisible(true)
             tutorialVisibleRef.current = true
@@ -1589,7 +1557,7 @@ export default function App() {
               if (currentMainTextRef.current !== text) return
               setTutorialVisible(false)
               tutorialVisibleRef.current = false
-            }, dur * LISTEN_WORD_SHOW_FRAC * 1000)
+            }, dur * SYNC_WORD_SHOW_FRAC * 1000)
           }
         }
         // How in step the breath is right now: the pace's eased position vs the breath.
@@ -1597,8 +1565,6 @@ export default function App() {
         const e = THREE.MathUtils.smoothstep((nowS - L.phaseT) / dur, 0, 1)
         const target = ph === 'inhale' ? e : 1 - e
         const inst = Math.min(1, Math.max(0, 1 - Math.abs(b - target) / SYNC_TOLERANCE))
-        L.syncSum += inst * dt
-        L.syncN += dt
         syncRef.current += (inst - syncRef.current) * (1 - Math.exp(-dt / SYNC_SMOOTH_S))
       } else {
         syncRef.current = 0
@@ -1635,7 +1601,7 @@ export default function App() {
         }
         // Hysteresis, so it doesn't flip back and forth around the middle.
         const lastDir = L.hintDir || 'up'
-        // Once the pace runs (Listen on), it points the pace's way instead.
+        // Once the pace runs (Sync), it points the pace's way instead.
         L.hintDir = L.paceStarted ? (L.phase === 'inhale' ? 'up' : 'down')
           : lastDir === 'down' ? (b < 0.45 ? 'up' : 'down') : (b > 0.75 ? 'down' : 'up')
         hint = L.hintDir
@@ -1646,7 +1612,7 @@ export default function App() {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [mode, finishWake, finishListen, levelLater])
+  }, [mode, finishWake, levelLater])
 
   // "Remember to move the sliders..." after TUTORIAL_REMIND_MS still (Tutorial
   // Parts 1 and 2, Slowing Down's recording).
@@ -1667,7 +1633,7 @@ export default function App() {
   // a cycle's pieces go away (breath 5's Exhale). Each text shows on its
   // breath and fades out on the next one.
   const handleBreathCountEvent = useCallback((type, cycle, n) => {
-    // Levels' Count: complete as its last cycle's pieces fall. The next dot (Listen, not built yet) lights once the fall has played;
+    // Levels' Count: complete as its last cycle's pieces fall. The next dot (Sync) lights once the fall has played;
     // the count carries on.
     const L = levelRef.current
     if (L.id === 'count') {
@@ -2502,7 +2468,7 @@ export default function App() {
     )
   }
   // Tutorial: Part 1 shows the Morph only; the paced gates/art mount for Part 3's end.
-  const tutorialPacedOn = (mode === 'tutorial' || mode === 'levels') && tutorialPaced   // Levels: from Listen on
+  const tutorialPacedOn = (mode === 'tutorial' || mode === 'levels') && tutorialPaced   // Levels: Sync
   const showBackgroundArt = (mode !== 'tutorial' && mode !== 'levels') || tutorialArt === 'background'
   const landscapeMode = tutorialPacedOn ? 'slowing' : mode   // landscape speed follows the gates once they run
   const hasGates = mode === 'timed' || mode === 'slowing' || mode === 'box' || tutorialPacedOn

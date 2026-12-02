@@ -3,7 +3,7 @@ import { TEST_BELL_MARK } from './copy'
 
 const OUTLINE_COLOR = 'var(--live-bg-color, #1a1a3a)'
 const OUTLINE_PX = 2
-const OUTLINE_SHADOW = [
+export const OUTLINE_SHADOW = [
   [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7],
 ].map(([x, y]) => `${x * OUTLINE_PX}px ${y * OUTLINE_PX}px 0 ${OUTLINE_COLOR}`)
   .concat(`0 0 6px ${OUTLINE_COLOR}`)

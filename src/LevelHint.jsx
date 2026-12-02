@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { OUTLINE_SHADOW } from './TutorialText'
 
 // Levels mode: in-world cues instead of instructions.
 //   LevelHint  -- the "do this" cue for Touch the Screen and Tilt Your Phone
@@ -6,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 //   LevelBadge -- a quiet row of level dots under the mode caption, with the
 //                 level's name fading in under them as each level starts.
 
+const NAME_SIZE = 30   // = App's TEXT_SIZE_TUTORIAL (the Inhale / Exhale words)
 const OPACITY_FADE_S = 1   // the schedule's opacity steps ease over this (App, CUE_* in levels.js)
 const PRIMARY = 'rgb(var(--live-primary-rgb, 141, 177, 161))'
 const GLOW = 'rgba(var(--live-primary-rgb, 141, 177, 161), 0.5)'
@@ -143,10 +145,11 @@ export function LevelBadge({ count, index, name, nameVisible, top }) {
           }} />
         ))}
       </div>
+      {/* The same look as the Inhale / Exhale words (TutorialText). */}
       <div style={{
-        color: 'var(--live-text-color, rgba(255,255,255,0.7))', fontSize: 22,
-        letterSpacing: '0.2em', textTransform: 'uppercase',
-        opacity: nameVisible ? 0.85 : 0, transition: 'opacity 1.5s ease',
+        color: 'var(--live-text-color, rgba(255,255,255,0.9))', fontSize: NAME_SIZE,
+        fontWeight: 700, lineHeight: 1.2, textShadow: OUTLINE_SHADOW,
+        opacity: nameVisible ? 1 : 0, transition: 'opacity 1.5s ease',
       }}>
         {name}
       </div>

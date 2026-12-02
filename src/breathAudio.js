@@ -40,7 +40,7 @@ const RESUME_CHECK_MS = 300      // still not running this long after resume() -
 // One-shot bells at the start of each paced phase (Box Breathing, Slowing Down).
 export const BELL_INHALE_EXHALE = 'bellkick_3s_a.wav'
 export const BELL_HOLD = 'bell_4s_a.wav'
-const BELL_GAIN = 1               // volume as exported
+const BELL_GAIN = 0.5             // half the exported level (-6 dB), both bells and the Test Bell
 export const BELL_INHALE_GAIN = 0.25  // Inhale-start bell is a quarter as loud as the Exhale one
 const BELL_CUT_FADE_S = 0.1       // a bell cut off by the next one fades this fast (no click)
 
