@@ -61,9 +61,11 @@ const holdStyle = (key) => ({
 // Levels hint (hint 'up' / 'down'): a soft comet of light runs along both
 // tracks toward the end to move to, looping. pathLength 100 normalizes the dash.
 const COMET_LEN = 18
-const COMET_S = 1.8
+const COMET_S = 3.6       // one run along the track (was 1.8: half as fast)
+const COMET_GAP_S = 1     // a pause, off the track, between runs
+const COMET_RUN_PCT = (100 * COMET_S / (COMET_S + COMET_GAP_S)).toFixed(2)
 const HINT_FADE_S = 1   // the cue schedule's opacity steps (App, CUE_* in levels.js)
-const cometCss = `@keyframes slider-comet { from { stroke-dashoffset: ${COMET_LEN}; } to { stroke-dashoffset: -100; } }`
+const cometCss = `@keyframes slider-comet { 0% { stroke-dashoffset: ${COMET_LEN}; } ${COMET_RUN_PCT}% { stroke-dashoffset: -100; } 100% { stroke-dashoffset: -100; } }`
 
 function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hintOpacity }) {
   // A started comet always runs to its end (off the track): a new direction
@@ -137,7 +139,7 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
                 style={{
                   opacity: hint ? 0.9 * hintOpacity : 0, transition: `opacity ${HINT_FADE_S}s ease-in-out`,
                   filter: `drop-shadow(0 0 6px ${UI_THUMB_GLOW})`,
-                  animation: hint ? `slider-comet ${COMET_S}s ease-in-out infinite` : 'none',   // starts from the beginning when shown
+                  animation: hint ? `slider-comet ${COMET_S + COMET_GAP_S}s ease-in-out infinite` : 'none',   // starts from the beginning when shown
                   animationDirection: hint === 'down' ? 'reverse' : 'normal',
                 }} onAnimationIteration={onLoopEnd} />
         </svg>
