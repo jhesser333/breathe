@@ -1107,7 +1107,7 @@ float dissolveHash(vec3 p) {
         const spin = breathFallSpinRef.current[i]
         if (group) {
           const b = breathBaseRef.current[i]
-          group.position.y = b.y - BREATH_FALL_Y_SPEED * t
+          group.position.set(b.x, b.y - BREATH_FALL_Y_SPEED * t, b.z)
           if (breathSpinStartRef.current[i] === null) group.rotation.set(b.rx + spin.rx * t, b.ry + spin.ry * t, b.rz + spin.rz * t)
         }
         const fadeT = THREE.MathUtils.clamp((t - BREATH_FALL_HOLD_S) / BREATH_FALL_FADE_S, 0, 1)
@@ -1345,7 +1345,15 @@ float dissolveHash(vec3 p) {
       {/* Breath-count rings -- also outside the scaled group so they don't
           inherit the sphere's breathing scale. */}
       {breathGroupRefs.map((ref, i) => (
-        <group key={i} ref={(obj) => { ref.current = obj }} position={[0, 0, breathBaseRef.current[i].z]}>
+        // No position prop: a re-render would re-apply it and snap the piece
+        // to x = y = 0. The rest spot is set here once, then only in code.
+        <group key={i} ref={(obj) => {
+          if (obj && ref.current !== obj) {
+            const b = breathBaseRef.current[i]
+            obj.position.set(b.x ?? 0, b.y ?? 0, b.z ?? 0)
+          }
+          ref.current = obj
+        }}>
           {Math.floor(i / BREATH_RING_COUNT) === CUBE_SET || Math.floor(i / BREATH_RING_COUNT) === CUBE_STACK_SET ? (
             <RoundedBox args={[1, 1, 1]} radius={CUBE_CHAMFER} smoothness={4} material={breathMaterials[i]} />
           ) : Math.floor(i / BREATH_RING_COUNT) === TETRA_SET ? (

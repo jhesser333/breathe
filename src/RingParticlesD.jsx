@@ -33,10 +33,14 @@ import { HALO_RING_Z, RING_Y, BASE_RADIUS, BASE_TUBE, GATE_SCALE, EXHALE_SCALE }
 // the same center), so scaling a spawn position vector by a scalar moves it
 // exactly along the ray to the corresponding point on the other ring.
 
-const SPARKLE_PARTICLE_COUNT = 1500   // 1.5x, matching the raised spawn rate so particles aren't recycled before their lifetime ends
 const MAX_SPAWN_RATE = 330        // particles/sec -- 1.5x the previous 220
 const MAX_SPAWN_PER_FRAME = 100
 const SYNC_SPAWN_BOOST = 1
+const SPARKLE_LIFETIME_MIN = 2.25
+const SPARKLE_LIFETIME_MAX = 4.5
+// Pool big enough for the fastest spawn rate (Listen's sync boost) over the
+// longest life, so a sparkle is never recycled while still visible (popping).
+const SPARKLE_PARTICLE_COUNT = Math.ceil(MAX_SPAWN_RATE * (1 + SYNC_SPAWN_BOOST) * SPARKLE_LIFETIME_MAX / 100) * 100
 const SPAWN_SENTINEL = -1e4
 // Quarter of the original 1.1, paired with the equally-scaled outward-speed
 // range below (peak travel distance is speed/(attract*e) -- scaling both by
@@ -454,7 +458,7 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
         const idx = spawnCursorRef.current % SPARKLE_PARTICLE_COUNT
         spawnCursorRef.current += 1
         spawnTimeAttr.array[idx] = now
-        lifetimeAttr.array[idx] = THREE.MathUtils.lerp(2.25, 4.5, Math.random())   // 1.5x the original 1.5/3.0 range
+        lifetimeAttr.array[idx] = THREE.MathUtils.lerp(SPARKLE_LIFETIME_MIN, SPARKLE_LIFETIME_MAX, Math.random())   // 1.5x the original 1.5/3.0 range
         // Biased toward small values with an occasional large outlier --
         // most sparkles stay subtle, a few pop out much further. Scaled down
         // from the original 0.12/1.3 in lockstep with SPARKLE_ATTRACT_RATE
