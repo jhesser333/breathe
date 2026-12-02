@@ -13,7 +13,8 @@ import { computePhaseDurations } from './BackgroundRingsD'
 // with the pace ring and sparkles.
 const START_FADE_FRAC = 0.9   // art fades in over the first 90% of the first Inhale, matching the "Inhale" caption
 
-export default function SlowingDownPaceRingsD({ gatesEnabledRef, breathPhaseRef, spawnIntervalRef, inhaleSecondsRef, exhaleSecondsRef, gateColor, emissiveColor, livePaletteRef, paceArtFadeRef }) {
+// syncRef (optional, Levels' Listen): 0-1 how in step the breath is; the rings shimmer with it.
+export default function SlowingDownPaceRingsD({ gatesEnabledRef, breathPhaseRef, spawnIntervalRef, inhaleSecondsRef, exhaleSecondsRef, gateColor, emissiveColor, livePaletteRef, paceArtFadeRef, syncRef }) {
   const { elements, update } = usePaceRings({ gateColor, emissiveColor })
   const prevPhaseRef = useRef(null)
   const phaseElapsedRef = useRef(0)
@@ -22,7 +23,7 @@ export default function SlowingDownPaceRingsD({ gatesEnabledRef, breathPhaseRef,
   // lands) -> 'inhale' -> 'exhale' -> 'done' (from the second Inhale on).
   const firstBreathRef = useRef('pre')
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const live = livePaletteRef && livePaletteRef.current
     const enabled = gatesEnabledRef?.current ?? false
     if (!enabled) {
@@ -60,6 +61,8 @@ export default function SlowingDownPaceRingsD({ gatesEnabledRef, breathPhaseRef,
       fade,
       holdExhaleRing: firstBreathRef.current === 'inhale' || firstBreathRef.current === 'exhale',
       phaseStartPulse: true,
+      shimmer: syncRef ? syncRef.current : 0,
+      time: state.clock.elapsedTime,
     })
   })
 

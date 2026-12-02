@@ -42,7 +42,7 @@ When behavior changes, update the matching doc (and this file only if the overvi
 - **Palette naming**: `primaryColor` / `secondaryColor` / `tertiaryColor` (scene), `background`, `textColor` / `headerColor` / `subheaderColor` (UI).
 
 ## Modes (picker order)
-- **Guided Breathing: Levels** (`'levels'`, default) — learn by playing: Wake, Count, Listen, Slow, no cover screens or Continue. Wake and Count are built; after Count the session breathes freely with the count on.
+- **Guided Breathing: Levels** (`'levels'`, default) — learn by playing: Wake, Count, Listen, Slow, no cover screens or Continue. Wake, Count and Listen are built; after Listen the pace carries on at the user's own pace.
 - **Guided Breathing: Tutorial** (`'tutorial'`) — 3 parts with Continue: slider practice, 5-breath counting, then a paced 6-6 start.
 - **Guided Breathing: Box Breathing** (`'box'`) — Inhale, Hold, Exhale, Hold; 6 s each, 4 counts.
 - **Guided Breathing: Slowing Down** (`'slowing'`) — records the user's pace, then ramps it to the target pace (6-6 default, 5-5, 4-6) over 60 s.

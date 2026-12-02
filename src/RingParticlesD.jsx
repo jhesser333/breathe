@@ -36,6 +36,7 @@ import { HALO_RING_Z, RING_Y, BASE_RADIUS, BASE_TUBE, GATE_SCALE, EXHALE_SCALE }
 const SPARKLE_PARTICLE_COUNT = 1500   // 1.5x, matching the raised spawn rate so particles aren't recycled before their lifetime ends
 const MAX_SPAWN_RATE = 330        // particles/sec -- 1.5x the previous 220
 const MAX_SPAWN_PER_FRAME = 100
+const SYNC_SPAWN_BOOST = 1
 const SPAWN_SENTINEL = -1e4
 // Quarter of the original 1.1, paired with the equally-scaled outward-speed
 // range below (peak travel distance is speed/(attract*e) -- scaling both by
@@ -226,7 +227,8 @@ function sampleTorusPositions(count, scale = GATE_SCALE) {
   return positions
 }
 
-export default function RingParticlesD({ textColor, secondaryColor, tertiaryColor, primaryColor, paceProgressRef, breathPhaseRef, gatesEnabledRef, isBoxBreathing, boxPhaseRef, boxProgressRef, livePaletteRef, paceArtFadeRef }) {
+// syncRef (optional, Levels' Listen): in sync, sparkles spawn up to (1 + SYNC_SPAWN_BOOST)x as fast.
+export default function RingParticlesD({ textColor, secondaryColor, tertiaryColor, primaryColor, paceProgressRef, breathPhaseRef, gatesEnabledRef, isBoxBreathing, boxPhaseRef, boxProgressRef, livePaletteRef, paceArtFadeRef, syncRef }) {
   const spawnCursorRef = useRef(0)
   const spawnAccumulatorRef = useRef(0)
 
@@ -435,6 +437,7 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
     }
 
     // Ring sparkle: surface points with a rise-then-decay outward drift.
+    if (syncRef) spawnRate *= 1 + SYNC_SPAWN_BOOST * syncRef.current
     spawnAccumulatorRef.current += spawnRate * delta
     let toSpawn = Math.floor(spawnAccumulatorRef.current)
     if (toSpawn > 0) {

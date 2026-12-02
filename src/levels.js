@@ -1,7 +1,7 @@
 // Guided Breathing: Levels (mode 'levels'). Each level teaches one idea
 // inside the world; the next grows out of it with no cover screen or
-// Continue button. Wake and Count are built; after Count the session breathes
-// freely with the count on (Listen and Slow come next). See docs/modes.md.
+// Continue button. Wake, Count and Listen are built; after Listen the pace
+// carries on at the user's own pace (Slow comes next). See docs/modes.md.
 export const LEVELS = [
   { id: 'wake', name: 'Wake' },     // your input is your breath: the world lights up
   { id: 'count', name: 'Count' },   // breaths build something (5-breath cycle)
@@ -29,6 +29,25 @@ export const TILT_MIN_SPAN_DEG = 15    // smaller learned spans are ignored (kee
 // Count
 export const COUNT_CYCLES = 2          // 5-breath cycles to complete the level (10 breaths)
 export const COUNT_NEXT_MS = 4000      // last cycle's fall starts -> the next level's dot lights
+
+// Listen: the bell and pace rings start at the user's own pace, measured
+// from their breath turnarounds in Wake and Count (median of the last
+// PACE_SAMPLES inhales / exhales, each clamped to PACE_MIN_S..PACE_MAX_S; 4 s
+// if there aren't enough), on their next inhale. A paced breath is "in sync"
+// when the breath tracked the pace closely enough on average over it.
+export const PACE_DEADBAND = 0.08
+export const PACE_SAMPLES = 4
+export const PACE_MIN_S = 2
+export const PACE_MAX_S = 10
+export const PACE_FALLBACK_S = 4
+export const SYNC_TOLERANCE = 0.35     // |breath - pace| at which the moment's sync reaches 0 (1 = exact)
+export const SYNC_SMOOTH_S = 0.6       // the shimmer follows sync with this time constant
+export const SYNC_BREATH_MIN = 0.6     // a paced breath with average sync at least this counts as in sync
+export const LISTEN_SYNC_BREATHS = 5   // in-sync breaths to complete Listen
+export const LISTEN_WORD_BREATHS = 2   // "Inhale" / "Exhale" with the bells for this many paced breaths
+export const LISTEN_WORD_FADE_MS = 800
+export const LISTEN_WORD_SHOW_FRAC = 0.7   // each word fades out at this fraction of its phase
+export const LISTEN_NEXT_MS = 2000     // Listen complete -> the next level's dot lights
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots

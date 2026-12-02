@@ -31,6 +31,9 @@ const PULSE_EMISSIVE_MIN = 1
 const PULSE_EMISSIVE_MAX = 1.25
 const PULSE_MOVE_ALPHA_TARGET = 0.5    // Inhale/Exhale: pulse rings' own alpha ramp target
 const PULSE_MOVE_EMISSIVE_TARGET = 1   // Inhale/Exhale: pulse rings' own emissive-intensity ramp target
+const SHIMMER_GAIN = 0.8        // in sync: alpha/emissive x (1 + this) at full shimmer...
+const SHIMMER_TWINKLE = 0.35    // ...this much of which twinkles
+const SHIMMER_RATE = 9          // twinkle speed (rad/s)
 const EXHALE_RING_EMISSIVE_MULT = 3    // the Pulse/Hold Exhale ring's emissive x this (inner ring x1)
 const EXHALE_RING_PULSE_MULT = 2       // ...and its glow pulses (hold + phase start) rise this much more than the inner ring's
 
@@ -162,7 +165,9 @@ export function usePaceRings({ gateColor, emissiveColor }) {
   // side -- the "other" ring, which starts the side at its movement target.
   // countStep: seconds between count rings and between hold pulses (Box
   // Breathing: one step / BOX_COUNTS).
-  function update({ enabled, side, sideElapsed, moveDuration, holdDuration, numCountRings, countStep = PULSE_DURATION, live, fade = 1, holdExhaleRing = false, phaseStartPulse = false }) {
+  // shimmer (0-1, Levels' Listen sync): brightens and twinkles every ring.
+  function update({ enabled, side, sideElapsed, moveDuration, holdDuration, numCountRings, countStep = PULSE_DURATION, live, fade = 1, holdExhaleRing = false, phaseStartPulse = false, shimmer = 0, time = 0 }) {
+    if (shimmer > 0) fade *= 1 + SHIMMER_GAIN * shimmer * (1 - SHIMMER_TWINKLE + SHIMMER_TWINKLE * Math.sin(time * SHIMMER_RATE))
     const inner = ringMatRef.current
     if (live) {
       if (inner) { inner.color.copy(live.secondary); inner.emissive.copy(live.primary) }
