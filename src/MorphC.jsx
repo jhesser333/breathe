@@ -388,10 +388,26 @@ const BREATH_EMISSIVE_FALL_TARGET = 1  // ramped down to this over the first sec
 const BREATH_EMISSIVE_FALL_RAMP_S = 1.0
 const BREATH_FADE_IN_DURATION_S = 1.5  // time to fade a ring from 0 to full opacity, independent of slider speed
 const BREATH_FADE_RATE = BREATH_MAX_ALPHA / BREATH_FADE_IN_DURATION_S  // alpha/sec, slew-rate limits opacity changes
-// Slider-driven count (no paced source): each piece is counted the moment an
-// Inhale starts and fades in on its own clock over this long (smoothstepped),
-// with no failed state -- reversing early doesn't undo it.
-const USER_APPEAR_S = 1
+// Slider-driven count: each piece is counted the moment an Inhale starts,
+// with no failed state -- reversing early doesn't undo it. It flashes from
+// wherever it was (its dim ghost in the Count level, else invisible) up to
+// full opacity and APPEAR_FLASH_EMISSIVE x its glow over APPEAR_FLASH_UP_S,
+// then eases down to its activated look (max alpha, baseline glow) over
+// APPEAR_FLASH_DOWN_S. No pop to 0 first.
+const APPEAR_FLASH_UP_S = 0.1
+const APPEAR_FLASH_DOWN_S = 0.3
+const APPEAR_FLASH_EMISSIVE = 1.5
+// A piece's spin eases up from still to its full rate over this long
+// (smoothstepped speed), starting when it appears.
+const SPIN_EASE_IN_S = 0.5
+// Spin angle-time for a smoothstep speed ramp over SPIN_EASE_IN_S: the
+// integral of the ramp, so angle and speed are both continuous.
+const spinTime = (ts) => {
+  const T = SPIN_EASE_IN_S
+  if (ts >= T) return ts - T / 2
+  const u = Math.max(0, ts) / T
+  return T * (u * u * u - (u * u * u * u) / 2)
+}
 // Levels' Count level (countGhostsRef on): the active set's pieces not yet
 // counted show as faint "ghosts" at their spots, the next one breathing
 // softly, so the 5 breaths ahead are visible. Fractions of each piece's own
@@ -575,7 +591,8 @@ export default function MorphC({ rightVal, palette, shapeOption, breathCountingE
   const breathFallSpinRef = useRef(new Array(BREATH_TOTAL).fill(null))
   const breathSpinStartRef = useRef(new Array(BREATH_TOTAL).fill(null))   // set when spin began on appearance (see BREATH_SPIN_FROM_APPEAR_SET)
   const breathTumbleRef = useRef(new Array(BREATH_TOTAL).fill(null))   // cube stack: all-axis spin added once each piece starts falling
-  const breathAppearStartRef = useRef(new Array(BREATH_TOTAL).fill(null))   // slider-driven count: when each piece's timed fade-in began (USER_APPEAR_S)
+  const breathAppearStartRef = useRef(new Array(BREATH_TOTAL).fill(null))   // slider-driven count: when each piece's flash began (APPEAR_FLASH_*)
+  const breathAppearFromRef = useRef(Array.from({ length: BREATH_TOTAL }, () => ({ opacity: 0, emissive: 0 })))   // its opacity / emissive when the flash began
   const squashMeshRefs = useMemo(() => Array.from({ length: BREATH_RING_COUNT }, () => ({ current: null })), [])
   const spiralZSpinRef = useRef(0)   // sphere-tetra spiral: one shared Z speed per series
   const spiralTetraRefs = useMemo(() => Array.from({ length: BREATH_RING_COUNT * 2 }, () => ({ current: null })), [])
@@ -969,10 +986,18 @@ float dissolveHash(vec3 p) {
     const raw = countSource ? countSource.current : 1 - rightVal.current   // right slider, 0 exhale -> 1 inhale
     const userDriven = !countSource
     // Timed fade-in progress (0..1) of a slider-driven piece; 1 for paced pieces.
-    const appearFactor = (i) => {
+    // A slider-driven piece's flash (see APPEAR_FLASH_*): from its starting
+    // values up to the peak, then eased down to its activated look. Paced
+    // pieces (no flash) are simply at their activated look.
+    const appearValue = (i, from, peak, rest) => {
       const start = breathAppearStartRef.current[i]
-      return start === null ? 1 : THREE.MathUtils.smoothstep((now - start) / USER_APPEAR_S, 0, 1)
+      if (start === null) return rest
+      const t = now - start
+      if (t < APPEAR_FLASH_UP_S) return THREE.MathUtils.lerp(from, peak, THREE.MathUtils.smoothstep(t / APPEAR_FLASH_UP_S, 0, 1))
+      return THREE.MathUtils.lerp(peak, rest, THREE.MathUtils.smoothstep((t - APPEAR_FLASH_UP_S) / APPEAR_FLASH_DOWN_S, 0, 1))
     }
+    const appearOpacity = (i) => appearValue(i, breathAppearFromRef.current[i].opacity, 1, maxAlphaFor(i))
+    const appearEmissive = (i) => appearValue(i, breathAppearFromRef.current[i].emissive, emissiveMultFor(i) * APPEAR_FLASH_EMISSIVE, emissiveMultFor(i))
     const resetBreathSet = (set) => {
       breathSetFallingRef.current[set] = false
       for (let i = set * BREATH_RING_COUNT; i < (set + 1) * BREATH_RING_COUNT; i++) {
@@ -1064,10 +1089,10 @@ float dissolveHash(vec3 p) {
       const tumble = breathTumbleRef.current[i]
       if (tumble && fallStart !== null && now >= fallStart) {
         // Keep the Y turn it had reached, then tumble on all axes from there.
-        const ts = fallStart - spinStart, tf = now - fallStart
+        const ts = spinTime(fallStart - spinStart), tf = now - fallStart
         group.rotation.set(b.rx + spin.rx * ts + tumble.rx * tf, b.ry + spin.ry * ts + tumble.ry * tf, b.rz + spin.rz * ts + tumble.rz * tf)
       } else {
-        const ts = now - spinStart
+        const ts = spinTime(now - spinStart)
         group.rotation.set(b.rx + spin.rx * ts, b.ry + spin.ry * ts, b.rz + spin.rz * ts)
       }
     }
@@ -1086,7 +1111,7 @@ float dissolveHash(vec3 p) {
     for (let k = 0; k < BREATH_RING_COUNT; k++) {
       const i = SPIRAL_SET * BREATH_RING_COUNT + k
       const spinStart = breathSpinStartRef.current[i]
-      const t = spinStart === null ? 0 : now - spinStart
+      const t = spinStart === null ? 0 : spinTime(now - spinStart)
       for (let side = 0; side < 2; side++) {
         const mesh = spiralTetraRefs[k * 2 + side].current
         const cs = spiralTetraSpinRef.current[k * 2 + side]
@@ -1111,7 +1136,7 @@ float dissolveHash(vec3 p) {
           if (breathSpinStartRef.current[i] === null) group.rotation.set(b.rx + spin.rx * t, b.ry + spin.ry * t, b.rz + spin.rz * t)
         }
         const fadeT = THREE.MathUtils.clamp((t - BREATH_FALL_HOLD_S) / BREATH_FALL_FADE_S, 0, 1)
-        breathMaterials[i].opacity = maxAlphaFor(i) * appearFactor(i) * (1 - fadeT)
+        breathMaterials[i].opacity = appearOpacity(i) * (1 - fadeT)
         const emissiveT = THREE.MathUtils.clamp(t / BREATH_EMISSIVE_FALL_RAMP_S, 0, 1)
         breathMaterials[i].emissiveIntensity = THREE.MathUtils.lerp(emissiveMultFor(i), BREATH_EMISSIVE_FALL_TARGET, emissiveT)
         if (fadeT < 1) allDone = false
@@ -1157,7 +1182,8 @@ float dissolveHash(vec3 p) {
       for (let i = 0; i < breathLockedCountRef.current; i++) {
         const cur = breathMaterials[base + i].opacity
         if (breathAppearStartRef.current[base + i] !== null) {
-          breathMaterials[base + i].opacity = maxAlpha * appearFactor(base + i)
+          breathMaterials[base + i].opacity = appearOpacity(base + i)
+          breathMaterials[base + i].emissiveIntensity = appearEmissive(base + i)
         } else if (cur < maxAlpha) {
           breathMaterials[base + i].opacity = Math.min(maxAlpha, cur + maxDelta)
         }
@@ -1182,8 +1208,9 @@ float dissolveHash(vec3 p) {
         if (risingStarted && breathLockedCountRef.current < BREATH_RING_COUNT) {
           const activeIdx = base + breathLockedCountRef.current
           breathAppearStartRef.current[activeIdx] = now
-          breathMaterials[activeIdx].opacity = 0
-          breathMaterials[activeIdx].emissiveIntensity = emissiveMultFor(activeIdx)   // back from its ghost level
+          // The flash starts from wherever the piece is (its dim ghost, or 0).
+          breathAppearFromRef.current[activeIdx].opacity = breathMaterials[activeIdx].opacity
+          breathAppearFromRef.current[activeIdx].emissive = breathMaterials[activeIdx].emissiveIntensity
           startAppearSpin(activeIdx)
           breathEventFiredRef.current = breathCycleIndexRef.current + ':' + breathLockedCountRef.current
           if (onBreathCountEvent) onBreathCountEvent('breath', breathCycleIndexRef.current, breathLockedCountRef.current + 1)
