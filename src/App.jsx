@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, HINT_PAUSE_MS, HINT_IDLE_MS, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
   PACE_DEADBAND, PACE_SAMPLES, PACE_MIN_S, PACE_MAX_S, PACE_FALLBACK_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_BREATH_MIN,
   LISTEN_SYNC_BREATHS, LISTEN_WORD_BREATHS, LISTEN_WORD_FADE_MS, LISTEN_WORD_SHOW_FRAC, LISTEN_NEXT_MS,
 } from './levels'
@@ -1344,6 +1344,10 @@ export default function App() {
     // then the paced breath's phase, and how in step each paced breath was.
     pace: { dir: 0, extreme: null, turnT: 0, inhales: [], exhales: [] },
     paceStarted: false, phase: null, phaseT: 0, pacedBreaths: 0, synced: 0, syncSum: 0, syncN: 0, lastT: 0, listenDone: false,
+    // The control cue's schedule (see CUE_* in levels.js): its own inhale-start
+    // tracker, the intro (full through Count's first breaths), its opacity, and
+    // a reminder's breaths held at full.
+    cue: { dir: -1, extreme: null, intro: true, countBreaths: 0, opacity: 1, hold: 0 },
   })
   const levelRef = useRef(newLevelState())
   const levelTimersRef = useRef([])
@@ -1351,6 +1355,8 @@ export default function App() {
   const [levelNameVisible, setLevelNameVisible] = useState(false)
   const [levelHint, setLevelHint] = useState(null)   // 'up' | 'down' | null
   const levelHintRef = useRef(null)
+  const [levelHintOpacity, setLevelHintOpacity] = useState(1)   // the cue's schedule step (1, 0.75, ... 0)
+  const levelHintOpacityRef = useRef(1)
   const levelControlRef = useRef(null)   // the live control (null = sliders)
   const syncRef = useRef(0)              // Listen on: 0-1 how in step the breath is with the pace (rings shimmer)
   levelControlRef.current = breathControl
@@ -1598,21 +1604,45 @@ export default function App() {
         syncRef.current = 0
       }
 
-      // The cue: on Wake's first breath after a moment still, later after a
-      // longer stillness. It points the way to go: up from Exhale, down from
+      // The cue (see CUE_* in levels.js): nonstop through Wake and Count's
+      // first breaths, then a step fainter each breath; still too long brings
+      // it back at full. It points the way to go: up from Exhale, down from
       // Inhale. (Blow on the Mic: the mic check's own cues in Wake, none after.)
       let hint = null
+      const cue = L.cue
       if (L.id && control !== 'blow') {
-        const idle = Date.now() - lastMoveTime.current
-        const firstBreath = L.id === 'wake' && !L.done && L.breaths < WAKE_CUE_BREATHS
+        // Its own breath count: inhale starts past a deadband.
+        let inhaleStart = false
+        if (cue.extreme === null) cue.extreme = b
+        else if (cue.dir === 1) {
+          if (b > cue.extreme) cue.extreme = b
+          else if (cue.extreme - b > CUE_DEADBAND) { cue.dir = -1; cue.extreme = b }
+        } else if (b < cue.extreme) cue.extreme = b
+        else if (b - cue.extreme > CUE_DEADBAND) { cue.dir = 1; cue.extreme = b; inhaleStart = true }
+        if (inhaleStart) {
+          if (cue.intro) {
+            if (L.id !== 'wake' && ++cue.countBreaths > CUE_FULL_COUNT_BREATHS) {
+              cue.intro = false
+              cue.opacity = 1 - CUE_FADE_STEP
+            }
+          } else if (cue.hold > 0) cue.hold--
+          else cue.opacity = Math.max(0, cue.opacity - CUE_FADE_STEP)
+        }
+        // Reminder: still too long while it's below full.
+        if (!cue.intro && cue.opacity < 1 && Date.now() - lastMoveTime.current >= CUE_REMIND_MS) {
+          cue.opacity = 1
+          cue.hold = 1
+        }
         // Hysteresis, so it doesn't flip back and forth around the middle.
         const lastDir = L.hintDir || 'up'
         // Once the pace runs (Listen on), it points the pace's way instead.
         L.hintDir = L.paceStarted ? (L.phase === 'inhale' ? 'up' : 'down')
           : lastDir === 'down' ? (b < 0.45 ? 'up' : 'down') : (b > 0.75 ? 'down' : 'up')
-        if (idle >= (firstBreath ? HINT_PAUSE_MS : HINT_IDLE_MS)) hint = L.hintDir
+        hint = L.hintDir
       }
       if (hint !== levelHintRef.current) { levelHintRef.current = hint; setLevelHint(hint) }
+      const op = hint ? cue.opacity : 0
+      if (op !== levelHintOpacityRef.current) { levelHintOpacityRef.current = op; setLevelHintOpacity(op) }
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
@@ -2609,7 +2639,7 @@ export default function App() {
         }}>
           {isDiagonal
             ? <SlidersDiagonal key={sliderResetKey} onLeft={setLeft} onRight={setRight} leftRawRef={leftRawRef} rightRawRef={rightRawRef} shiftUp={sliderShiftUp} disabledRef={slidersDisabledRef} drivenValue={drivenBreath} labelsOnly={shapeOption === 'j' && breathControl === 'blow'}
-                hint={mode === 'levels' && breathControl !== 'touch' && breathControl !== 'tilt' ? levelHint : null} />
+                hint={mode === 'levels' && breathControl !== 'touch' && breathControl !== 'tilt' ? levelHint : null} hintOpacity={levelHintOpacity} />
             : <Sliders key={sliderResetKey} onLeft={setLeft} onRight={setRight} leftRawRef={leftRawRef} rightRawRef={rightRawRef} shiftUp={sliderShiftUp} disabledRef={slidersDisabledRef} />}
         </div>
         <div style={{ position: 'absolute', top: MODE_CAPTION_TOP, left: '50%', transform: 'translateX(-50%)' }}>
@@ -2639,7 +2669,7 @@ export default function App() {
         {shapeOption === 'i' && !micCheckKey && <InputTestReadout readoutRef={inputReadoutRef} />}
         {mode === 'levels' && (breathControl === 'touch' || breathControl === 'tilt') && (
           // In the gap between the slider tracks, in the sliders' own layer offset.
-          <LevelHint kind={breathControl} dir={levelHint} bottom={HINT_GAP_BOTTOM + sliderShiftUp} />
+          <LevelHint kind={breathControl} dir={levelHint} opacity={levelHintOpacity} bottom={HINT_GAP_BOTTOM + sliderShiftUp} />
         )}
         {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} name={LEVELS[levelIndex]?.name}
           nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12} />}

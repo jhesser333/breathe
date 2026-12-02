@@ -1,17 +1,19 @@
+import { useEffect, useRef, useState } from 'react'
+
 // Levels mode: in-world cues instead of instructions.
 //   LevelHint  -- the "do this" cue for Touch the Screen and Tilt Your Phone
 //                 (the sliders draw their own comet, see SlidersDiagonal).
 //   LevelBadge -- a quiet row of level dots under the mode caption, with the
 //                 level's name fading in under them as each level starts.
 
-const HINT_FADE_S = 0.6
+const OPACITY_FADE_S = 1   // the schedule's opacity steps ease over this (App, CUE_* in levels.js)
 const PRIMARY = 'rgb(var(--live-primary-rgb, 141, 177, 161))'
 const GLOW = 'rgba(var(--live-primary-rgb, 141, 177, 161), 0.5)'
 
-// Each direction has its own always-running loop, and switching direction
-// (or showing / hiding) crossfades between them, so a change never restarts
-// an animation mid-move. Each loop fades itself in at its start and out at its
-// end, so the jump back to the start is never seen.
+// A started loop always plays to its end: a new direction (or hiding) is
+// taken only at the loop's end, where it has faded itself out, and the next
+// loop starts from its beginning (its own fade-in). The overall opacity
+// follows the cue's schedule.
 const css = `
 @keyframes level-press-up {
   0% { transform: scale(0.6); opacity: 0; }
@@ -44,18 +46,20 @@ const PRESS_S = 2
 const TILT_S = 3
 
 // kind: 'touch' | 'tilt'. dir: 'up' (inhale) | 'down' (exhale) | null = hidden.
-// bottom: px from the screen's bottom to the cue's center (App centers it in
-// the gap between the two slider tracks; it may overlap them).
-const BOX = 150
-const RING = 110
-const PHONE_W = 56
-const PHONE_H = 100
+// opacity: the schedule's step (0-1). bottom: px from the screen's bottom to
+// the cue's center (App centers it in the gap between the two slider tracks;
+// it may overlap them).
+const BOX = 225
+const RING = 165
+const PHONE_W = 84
+const PHONE_H = 150
+const BORDER = 4
 
 function Ring({ which }) {
   return (
     <div style={{
       width: RING, height: RING, borderRadius: '50%',
-      border: `3px solid ${PRIMARY}`, boxShadow: `0 0 16px ${GLOW}, inset 0 0 16px ${GLOW}`,
+      border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 24px ${GLOW}, inset 0 0 24px ${GLOW}`,
       animation: `level-press-${which} ${PRESS_S}s ease-in-out infinite`,
     }} />
   )
@@ -64,38 +68,55 @@ function Ring({ which }) {
 function Phone({ which }) {
   // A phone rocking from flat (foreshortened) up to facing you (inhale), or back down (exhale).
   return (
-    <div style={{ perspective: 320 }}>
+    <div style={{ perspective: 480 }}>
       <div style={{
-        width: PHONE_W, height: PHONE_H, borderRadius: 11,
-        border: `3px solid ${PRIMARY}`, boxShadow: `0 0 14px ${GLOW}`,
+        width: PHONE_W, height: PHONE_H, borderRadius: 16,
+        border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 21px ${GLOW}`,
         transformOrigin: '50% 100%',
         animation: `level-tilt-${which} ${TILT_S}s ease-in-out infinite`,
         position: 'relative', willChange: 'transform, opacity',
       }}>
-        <div style={{ position: 'absolute', bottom: 7, left: '50%', width: 14, height: 3, marginLeft: -7, borderRadius: 2, background: PRIMARY }} />
+        <div style={{ position: 'absolute', bottom: 10, left: '50%', width: 21, height: 4, marginLeft: -10.5, borderRadius: 2, background: PRIMARY }} />
       </div>
     </div>
   )
 }
 
-export function LevelHint({ kind, dir, bottom }) {
+// The direction shown, latched: it changes only at a loop's end.
+// (Exported for SlidersDiagonal's comet.)
+export function useLoopLatch(dir) {
+  const [shown, setShown] = useState(dir)
+  const dirRef = useRef(dir)
+  dirRef.current = dir
+  // Nothing playing: start straight away.
+  useEffect(() => { if (shown === null && dir !== null) setShown(dir) }, [dir, shown])
+  const onLoopEnd = () => { if (dirRef.current !== shown) setShown(dirRef.current) }
+  return [shown, onLoopEnd]
+}
+
+export function LevelHint({ kind, dir, opacity = 1, bottom }) {
+  const [shown, onLoopEnd] = useLoopLatch(dir)
+  // Back from fully faded out: the loop starts again from its beginning.
+  const [run, setRun] = useState(0)
+  const zeroAtRef = useRef(opacity > 0 ? null : performance.now())
+  useEffect(() => {
+    if (opacity <= 0) { if (zeroAtRef.current === null) zeroAtRef.current = performance.now() }
+    else {
+      if (zeroAtRef.current !== null && performance.now() - zeroAtRef.current >= OPACITY_FADE_S * 1000) setRun((r) => r + 1)
+      zeroAtRef.current = null
+    }
+  }, [opacity])
   const Glyph = kind === 'touch' ? Ring : kind === 'tilt' ? Phone : null
   if (!Glyph) return null
   return (
     <div style={{
       position: 'absolute', bottom, left: '50%', transform: 'translate(-50%, 50%)',
       width: BOX, height: BOX, pointerEvents: 'none', zIndex: 99,
-    }}>
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      opacity, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
+    }} onAnimationIteration={onLoopEnd}>
       <style>{css}</style>
-      {['up', 'down'].map((which) => (
-        <div key={which} style={{
-          position: 'absolute', inset: 0,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          opacity: dir === which ? 1 : 0, transition: `opacity ${HINT_FADE_S}s ease`,
-        }}>
-          <Glyph which={which} />
-        </div>
-      ))}
+      {shown && <Glyph key={`${shown}-${run}`} which={shown} />}
     </div>
   )
 }

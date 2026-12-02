@@ -51,6 +51,14 @@ export const LISTEN_NEXT_MS = 2000     // Listen complete -> the next level's do
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots
-export const HINT_PAUSE_MS = 600       // Wake's first WAKE_CUE_BREATHS breaths: the cue shows after this long still
-export const HINT_IDLE_MS = 5000       // later: the cue comes back after this long still
+// The control cue (Touch ring, Tilt phone, slider comet): it plays
+// nonstop from Wake through Count's first CUE_FULL_COUNT_BREATHS breaths,
+// then each breath (inhale start) lowers it CUE_FADE_STEP until it's gone.
+// Still for CUE_REMIND_MS while it's below full brings it back at full for
+// one breath, then it fades by the same steps. A started loop always plays
+// to its end (LevelHint, SlidersDiagonal).
+export const CUE_FULL_COUNT_BREATHS = 5
+export const CUE_FADE_STEP = 0.25
+export const CUE_REMIND_MS = 3000
+export const CUE_DEADBAND = 0.08       // inhale-start detection for the cue's breath count
 export const TILT_MOVE_DEG = 4         // Tilt: a change this big counts as moving (hides the cue)
