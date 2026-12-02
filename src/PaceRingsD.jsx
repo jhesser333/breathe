@@ -4,8 +4,10 @@ import { HALO_RING_Z, RING_Y, BASE_RADIUS, BASE_TUBE, GATE_SCALE } from './Backg
 
 // Shape D's paced ring rig, shared by Box Breathing (GatesBoxBreathingD) and
 // Slowing Down (SlowingDownPaceRingsD) so both modes play identical visuals:
-//   - Pulse/Hold ring (inner): fades in across Inhale, pulses through Hold-in,
-//     fades back out across Exhale, off during Hold-out.
+//   - Pulse/Hold ring (inner): at a steady brightness, grows from its middle
+//     (Y = RING_Y) out to its top and bottom across Inhale, pulses through
+//     Hold-in, then closes with a hard edge from top and bottom back to the
+//     middle across Exhale; off during Hold-out.
 //   - Pulse/Hold Exhale ring (outer): the mirror image -- fades in across
 //     Exhale, pulses through Hold-out, fades out across Inhale, off during Hold-in.
 //   - Count rings (thin, X-scaling): one per second of the hold, travelling
@@ -141,12 +143,49 @@ uniform float uFadeEndY;\n` + shader.fragmentShader
   return mat
 }
 
+// Pulse/Hold ring: shows only where |worldY - RING_Y| <= uRevealY (hard edge),
+// so it can grow from its middle and close back to it.
+const INNER_HALF_HEIGHT = PULSE_RING_SCALE[1] * (BASE_RADIUS + PULSE_RING_TUBE) * 1.01   // reveal 1 = the whole ring
+function makeYRevealMaterial(color, emissive) {
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+    emissive,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    opacity: 0,
+  })
+  mat.userData.uRevealY = { value: 0 }
+  mat.customProgramCacheKey = () => 'pace-ring-yreveal'
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRevealCenterY = { value: RING_Y }
+    shader.uniforms.uRevealY = mat.userData.uRevealY
+    shader.vertexShader = 'varying float vRevealWorldY;\n' + shader.vertexShader
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vRevealWorldY = (modelMatrix * vec4(position, 1.0)).y;`
+    )
+    shader.fragmentShader =
+      `varying float vRevealWorldY;
+uniform float uRevealCenterY;
+uniform float uRevealY;
+` + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      if (abs(vRevealWorldY - uRevealCenterY) > uRevealY) discard;`
+    )
+  }
+  return mat
+}
+
 export function usePaceRings({ gateColor, emissiveColor }) {
-  const ringMatRef = useRef()
   const ringMeshRef = useRef()
   const exhaleMeshRef = useRef()
   const countMeshesRef = useRef(Array(COUNT_RING_POOL_SIZE).fill(null))
 
+  const innerMat = useMemo(() => makeYRevealMaterial(gateColor, emissiveColor), [gateColor, emissiveColor])
   const exhaleMat = useMemo(() => makeYFadeMaterial(gateColor, emissiveColor, EXHALE_RING_FADE_START_Y, EXHALE_RING_FADE_END_Y), [gateColor, emissiveColor])
   const countMats = useMemo(
     () => Array.from({ length: COUNT_RING_POOL_SIZE }, () => makeYFadeMaterial(gateColor, emissiveColor, COUNT_RING_FADE_START_Y, COUNT_RING_FADE_END_Y)),
@@ -168,7 +207,7 @@ export function usePaceRings({ gateColor, emissiveColor }) {
   // shimmer (0-1, Levels' Listen sync): brightens and twinkles every ring.
   function update({ enabled, side, sideElapsed, moveDuration, holdDuration, numCountRings, countStep = PULSE_DURATION, live, fade = 1, holdExhaleRing = false, phaseStartPulse = false, shimmer = 0, time = 0 }) {
     if (shimmer > 0) fade *= 1 + SHIMMER_GAIN * shimmer * (1 - SHIMMER_TWINKLE + SHIMMER_TWINKLE * Math.sin(time * SHIMMER_RATE))
-    const inner = ringMatRef.current
+    const inner = innerMat
     if (live) {
       if (inner) { inner.color.copy(live.secondary); inner.emissive.copy(live.primary) }
       exhaleMat.color.copy(live.secondary); exhaleMat.emissive.copy(live.primary)
@@ -205,9 +244,21 @@ export function usePaceRings({ gateColor, emissiveColor }) {
     const innerIsOwn = side === 'inhale'
     if (ringMeshRef.current) ringMeshRef.current.visible = true
     if (exhaleMeshRef.current) exhaleMeshRef.current.visible = true
+    // Pulse/Hold ring: steady at the movement target while its hard edge
+    // grows from the middle (Inhale) and closes back to it (Exhale); the
+    // Exhale-start pulse plays on top. Full ring with pulses in Hold-in.
     if (inner) {
-      inner.opacity = innerIsOwn ? ownAlpha : otherAlpha
-      inner.emissiveIntensity = innerIsOwn ? ownEmissive : otherEmissive
+      const startPulseAlpha = (PULSE_ALPHA_MAX - PULSE_ALPHA_MIN) * startPulse
+      const startPulseEmissive = (PULSE_EMISSIVE_MAX - PULSE_EMISSIVE_MIN) * startPulse
+      if (innerIsOwn) {
+        inner.opacity = inHold ? ownAlpha : fade * PULSE_MOVE_ALPHA_TARGET
+        inner.emissiveIntensity = inHold ? ownEmissive : fade * PULSE_MOVE_EMISSIVE_TARGET
+        inner.userData.uRevealY.value = (inHold ? 1 : moveT) * INNER_HALF_HEIGHT
+      } else {
+        inner.opacity = inHold ? 0 : fade * (PULSE_MOVE_ALPHA_TARGET + startPulseAlpha)
+        inner.emissiveIntensity = inHold ? 0 : fade * (PULSE_MOVE_EMISSIVE_TARGET + startPulseEmissive)
+        inner.userData.uRevealY.value = (inHold ? 0 : 1 - moveT) * INNER_HALF_HEIGHT
+      }
       if (live && innerIsOwn && inHold) inner.color.copy(live.primary)
     }
     exhaleMat.opacity = holdExhaleRing ? fade * PULSE_MOVE_ALPHA_TARGET : innerIsOwn ? otherAlpha : ownAlpha
@@ -253,8 +304,7 @@ export function usePaceRings({ gateColor, emissiveColor }) {
     <>
       <mesh ref={ringMeshRef} position={[0, RING_Y, HALO_RING_Z]} scale={PULSE_RING_SCALE} visible={false} renderOrder={1}>
         <torusGeometry args={PULSE_TORUS_ARGS} />
-        <meshStandardMaterial ref={ringMatRef}
-          color={gateColor} emissive={emissiveColor} transparent depthWrite={false} depthTest={false} opacity={0} />
+        <primitive object={innerMat} attach="material" />
       </mesh>
       <mesh ref={exhaleMeshRef} position={[0, RING_Y, HALO_RING_Z]} scale={EXHALE_RING_SCALE} visible={false} renderOrder={1}>
         <torusGeometry args={EXHALE_TORUS_ARGS} />

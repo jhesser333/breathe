@@ -48,7 +48,10 @@ const SPAWN_SENTINEL = -1e4
 // time to reach it, reading as slower/calmer without traveling less far).
 const SPARKLE_ATTRACT_RATE = 0.275
 const NO_ATTRACT_CUTOFF = 1e6     // sentinel uAttractCutoff value meaning "no cutoff, decay normally" -- far beyond any real uTime
-const SPARKLE_MAX_SIZE_MULT = 0.67   // largest sparkle vs. the old max (2x uSize): 33% smaller
+// Sparkles match the Morph's own particles (MorphC): uSize 120 .. 240 with a
+// soft edge (were 200 .. 268, hard-edged).
+const SPARKLE_SIZE = 120
+const SPARKLE_SIZE_SPREAD = 1
 const SPARKLE_RATE_RAMP_UP_FRACTION = 0.3    // reaches max spawn rate at 30% of the way to full inhale
 
 const SHOW_INFLOW_OUTFLOW = false   // temporarily hidden so Sparkle + the inhale ring can be tuned in isolation -- flip back to true when done
@@ -202,6 +205,24 @@ void main() {
 }
 `
 
+// Sparkles: MorphC's soft falloff, so they read the same size as the Morph's particles.
+const SOFT_PARTICLE_FRAGMENT_SHADER = `
+uniform float uTime;
+uniform float uGlobalFade;
+varying float vAlpha;
+varying float vSeed;
+varying vec3 vColor;
+
+void main() {
+  vec2 c = gl_PointCoord - vec2(0.5);
+  float d = length(c);
+  if (d > 0.5) discard;
+  float soft = smoothstep(0.5, 0.0, d);
+  float twinkle = 0.6 + 0.4 * sin(uTime * 3.0 + vSeed * 50.0);
+  gl_FragColor = vec4(vColor, vAlpha * soft * twinkle * uGlobalFade);
+}
+`
+
 const PARTICLE_FRAGMENT_SHADER = `
 uniform float uTime;
 uniform float uGlobalFade;
@@ -281,9 +302,9 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
 
   const sparkleMaterial = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
-      uSize: { value: 200 },   // 2x the inflow/outflow particles' 100
-      // Birth size runs uSize .. uSize*(1+spread): max 268, 33% below the old 400 (spread 1).
-      uSizeSpread: { value: SPARKLE_MAX_SIZE_MULT * 2 - 1 },
+      uSize: { value: SPARKLE_SIZE },
+      // Birth size runs uSize .. uSize*(1+spread).
+      uSizeSpread: { value: SPARKLE_SIZE_SPREAD },
       uTime: { value: 0 },
       uAttract: { value: SPARKLE_ATTRACT_RATE },
       uAttractCutoff: { value: NO_ATTRACT_CUTOFF },
@@ -291,7 +312,7 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
       uGlobalFade: { value: 1 },
     },
     vertexShader: SPARKLE_VERTEX_SHADER,
-    fragmentShader: PARTICLE_FRAGMENT_SHADER,
+    fragmentShader: SOFT_PARTICLE_FRAGMENT_SHADER,
     transparent: true,
     depthWrite: false,
     depthTest: false,
