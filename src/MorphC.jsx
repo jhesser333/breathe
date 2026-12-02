@@ -394,9 +394,9 @@ const BREATH_FADE_RATE = BREATH_MAX_ALPHA / BREATH_FADE_IN_DURATION_S  // alpha/
 // full opacity and APPEAR_FLASH_EMISSIVE x its glow over APPEAR_FLASH_UP_S,
 // then eases down to its activated look (max alpha, baseline glow) over
 // APPEAR_FLASH_DOWN_S. No pop to 0 first.
-const APPEAR_FLASH_UP_S = 0.1
-const APPEAR_FLASH_DOWN_S = 0.3
-const APPEAR_FLASH_EMISSIVE = 1.5
+const APPEAR_FLASH_UP_S = 0.2
+const APPEAR_FLASH_DOWN_S = 0.6
+const APPEAR_FLASH_EMISSIVE = 1   // 1 = the glow just ramps up to its activated level, no extra
 // A piece's spin eases up from still to its full rate over this long
 // (smoothstepped speed), starting when it appears.
 const SPIN_EASE_IN_S = 0.5
