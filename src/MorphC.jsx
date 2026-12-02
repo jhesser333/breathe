@@ -390,7 +390,7 @@ const BREATH_FADE_IN_DURATION_S = 1.5  // time to fade a ring from 0 to full opa
 const BREATH_FADE_RATE = BREATH_MAX_ALPHA / BREATH_FADE_IN_DURATION_S  // alpha/sec, slew-rate limits opacity changes
 // Slider-driven count: each piece is counted the moment an Inhale starts,
 // with no failed state -- reversing early doesn't undo it. It flashes from
-// wherever it was (its dim ghost in the Count level, else invisible) up to
+// wherever it was (its dim ghost, see GHOST_*) up to
 // full opacity and APPEAR_FLASH_EMISSIVE x its glow over APPEAR_FLASH_UP_S,
 // then eases down to its activated look (max alpha, baseline glow) over
 // APPEAR_FLASH_DOWN_S. No pop to 0 first.
@@ -408,11 +408,11 @@ const spinTime = (ts) => {
   const u = Math.max(0, ts) / T
   return T * (u * u * u - (u * u * u * u) / 2)
 }
-// Levels' Count level (countGhostsRef on): the active set's pieces not yet
-// counted show as faint "ghosts" at their spots, the next one breathing
+// Every slider-driven count (Levels, Tutorial): the active set's pieces not
+// yet counted show as faint "ghosts" at their spots, the next one breathing
 // softly, so the 5 breaths ahead are visible. Fractions of each piece's own
 // max alpha / emissive; the ghosts fade in over GHOST_FADE_S as a set
-// activates and when the level turns them on or off.
+// activates and as counting starts or stops.
 const GHOST_ALPHA = 0.12
 const GHOST_EMISSIVE = 0.25
 const GHOST_PULSE_GAIN = 1.2      // the next piece rises to GHOST_ALPHA x (1 + this)
@@ -548,7 +548,7 @@ function sampleSpherePositions(count) {
   return positions
 }
 
-export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, countGhostsRef }) {
+export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent }) {
   const groupRef = useRef()
   const matRef = useRef()
 
@@ -583,7 +583,7 @@ export default function MorphC({ rightVal, palette, shapeOption, breathCountingE
   const breathExtremeRef = useRef(0)
   const breathArmedRef = useRef(true)
   const breathActiveSetRef = useRef(0)   // set currently counting
-  const ghostOnRef = useRef(0)            // Count level ghosts: 0 off -> 1 on (eased)
+  const ghostOnRef = useRef(0)            // ghosts: 0 off -> 1 on (eased)
   const ghostSetRef = useRef({ set: -1, t: 0 })
   const ghostShownRef = useRef(false)   // the set the ghosts are on, and when it took over
   const breathSetFallingRef = useRef(new Array(BREATH_SET_COUNT).fill(false))
@@ -1284,10 +1284,10 @@ float dissolveHash(vec3 p) {
       }
     }
 
-    // Count level ghosts (see GHOST_*): the pieces still to come, faint, the
-    // next one pulsing. Slider-driven counting only.
+    // Ghosts (see GHOST_*): the pieces still to come, faint, the next one
+    // pulsing. Slider-driven counting only.
     {
-      const want = countGhostsRef && countGhostsRef.current && countingEnabled && userDriven ? 1 : 0
+      const want = countingEnabled && userDriven ? 1 : 0
       const step = delta / GHOST_FADE_S
       ghostOnRef.current = Math.min(1, Math.max(0, ghostOnRef.current + THREE.MathUtils.clamp(want - ghostOnRef.current, -step, step)))
       const set = breathActiveSetRef.current

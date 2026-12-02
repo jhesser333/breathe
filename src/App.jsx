@@ -1352,7 +1352,6 @@ export default function App() {
   const [levelHint, setLevelHint] = useState(null)   // 'up' | 'down' | null
   const levelHintRef = useRef(null)
   const levelControlRef = useRef(null)   // the live control (null = sliders)
-  const countGhostsRef = useRef(false)   // Count level: MorphC shows the pieces still to come
   const syncRef = useRef(0)              // Listen on: 0-1 how in step the breath is with the pace (rings shimmer)
   levelControlRef.current = breathControl
   const clearLevelTimers = useCallback(() => {
@@ -1370,12 +1369,11 @@ export default function App() {
     setLevelNameVisible(true)
     levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
     if (L.id === 'count') {
-      // Count: the art's background mounts and the 5-breath count starts,
-      // with ghost slots (Sphere D) showing the 5 breaths ahead. Done after
+      // Count: the art's background mounts and the 5-breath count starts
+      // (on Sphere D its dim pieces show the 5 breaths ahead). Done after
       // COUNT_CYCLES cycles (handleBreathCountEvent).
       setTutorialArt('background')
       breathCountingEnabledRef.current = true
-      countGhostsRef.current = true
     }
     if (L.id === 'listen') {
       // Listen: the bell and pace rings at the user's own pace (measured in
@@ -1639,13 +1637,11 @@ export default function App() {
   // a cycle's pieces go away (breath 5's Exhale). Each text shows on its
   // breath and fades out on the next one.
   const handleBreathCountEvent = useCallback((type, cycle, n) => {
-    // Levels' Count: complete as its last cycle's pieces fall. The ghosts fade,
-    // and the next dot (Listen, not built yet) lights once the fall has played;
+    // Levels' Count: complete as its last cycle's pieces fall. The next dot (Listen, not built yet) lights once the fall has played;
     // the count carries on.
     const L = levelRef.current
     if (L.id === 'count') {
       if (type === 'cycleDone' && cycle === COUNT_CYCLES - 1) {
-        countGhostsRef.current = false
         levelLater(() => startLevel(2), COUNT_NEXT_MS)
       }
       return
@@ -2185,7 +2181,6 @@ export default function App() {
     tutorialRef.current = newTutorialState()
     clearLevelTimers()
     levelRef.current = newLevelState()
-    countGhostsRef.current = false
     syncRef.current = 0
     setLevelIndex(-1)
     setLevelNameVisible(false)
@@ -2511,7 +2506,7 @@ export default function App() {
         <PaceAudioDriver audioRef={audioRef} getPaceProgress={getPaceProgress} getBellPhase={getBellPhase} />
         {shapeOption === 'd' && <CameraVerticalShift />}
         {shapeOption === 'f' && <CameraVerticalShift lowerWorldUnits={4} />}
-        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countGhostsRef={countGhostsRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
+        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
         {showBackgroundArt && shapeOption === 'b' && <LandscapeB mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} landscapeIndexRef={landscapeIndexRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && shapeOption === 'h' && (
           <BalloonCourseH leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} isBox={mode === 'box'} spawnIntervalRef={spawnIntervalRef}
