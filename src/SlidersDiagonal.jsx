@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useTouchSlider } from './useTouchSlider'
 import { useLoopLatch } from './LevelHint'
-import { UI_EDGE, UI_INTERIOR, UI_FILL, UI_THUMB, UI_THUMB_GLOW } from './uiColors'
+import { UI_EDGE, UI_INTERIOR, UI_FILL, UI_THUMB, UI_THUMB_GLOW, livePrimary } from './uiColors'
 import {
   CURVE_BOX_W, CURVE_BOX_H, TRACK_THICKNESS, THUMB_SIZE,
   P0_FRAC, P2_FRAC, sampleCurve, getPathD, pointAtArcFrac,
@@ -58,30 +58,61 @@ const holdStyle = (key) => ({
   textShadow: 'var(--hold-label-glow, none)',
 })
 
-// Levels hint (hint 'up' / 'down'): a soft comet of light runs along both
-// tracks toward the end to move to, looping. pathLength 100 normalizes the dash.
+// Levels hint (hint 'up' / 'down'): a train of comets runs along both tracks
+// toward the end to move to. Each comet takes the 6 s target pace (Sync's)
+// from end to end, eased, so they bunch near the ends and spread mid-track;
+// they follow one another COMET_STAGGER_S apart. pathLength 100 normalizes
+// the dash. Each comet is opaque and mid-value (between the empty and the
+// filled track): light over the empty part, dark over the fill.
 const COMET_LEN = 18
-const COMET_S = 3.6       // one run along the track (was 1.8: half as fast)
-const COMET_GAP_S = 1     // a pause, off the track, between runs
-const COMET_FADE_S = 0.5  // fades out over the end of each run, instead of popping off
-const COMET_LOOP_S = COMET_S + COMET_GAP_S
-const pct = (s) => (100 * s / COMET_LOOP_S).toFixed(2)
-// One set of keyframes per direction (the run, then the pause), so the fade
-// is always at the run's end. Opacity is stroke-opacity, leaving the element's
-// opacity to the cue schedule.
-const cometKeyframes = (name, from, to) => `@keyframes ${name} {
-  0% { stroke-dashoffset: ${from}; stroke-opacity: 1; }
-  ${pct(COMET_S - COMET_FADE_S)}% { stroke-opacity: 1; }
-  ${pct(COMET_S)}% { stroke-dashoffset: ${to}; stroke-opacity: 0; }
-  100% { stroke-dashoffset: ${to}; stroke-opacity: 0; }
+const COMET_TRAVEL_S = 6      // one run, end to end (the 6-6 target pace)
+const COMET_COUNT = 8         // per track
+const COMET_STAGGER_S = COMET_TRAVEL_S / COMET_COUNT   // 0.75 s: ~6% gap mid-track
+const COMET_FADE_S = 0.5      // fades out over the end of each run, instead of popping off
+const COMET_PRIMARY_ALPHA = 0.42   // over the background: between empty (0.25) and filled (~0.59)
+// One move per direction (eased), plus a separate linear fade so its keyframe
+// doesn't split the move's easing. Opacity is stroke-opacity, leaving the
+// element's opacity to the cue schedule.
+const cometMove = (name, from, to) => `@keyframes ${name} {
+  0% { stroke-dashoffset: ${from}; }
+  100% { stroke-dashoffset: ${to}; }
+}`
+const cometCss = cometMove('slider-comet-move-up', COMET_LEN, -100) + cometMove('slider-comet-move-down', -100, COMET_LEN) + `
+@keyframes slider-comet-fade {
+  0% { stroke-opacity: 1; }
+  ${(100 * (COMET_TRAVEL_S - COMET_FADE_S) / COMET_TRAVEL_S).toFixed(2)}% { stroke-opacity: 1; }
+  100% { stroke-opacity: 0; }
 }`
 const HINT_FADE_S = 1   // the cue schedule's opacity steps (App, CUE_* in levels.js)
-const cometCss = cometKeyframes('slider-comet-up', COMET_LEN, -100) + cometKeyframes('slider-comet-down', -100, COMET_LEN)
+
+// One comet of the train. It takes a new direction (or hides) only when its
+// own run ends, off the track. Shown from nothing it waits k staggers, so the
+// train streams in from the start; turning around it restarts at once,
+// which keeps the stagger it already had.
+function Comet({ k, pathD, hintDir }) {
+  const [hint, onLoopEnd] = useLoopLatch(hintDir)
+  const prevRef = useRef(null)
+  const delayRef = useRef(0)
+  if (hint !== prevRef.current) {
+    delayRef.current = prevRef.current === null ? k * COMET_STAGGER_S : 0
+    prevRef.current = hint
+  }
+  const anim = hint
+    ? `slider-comet-move-${hint} ${COMET_TRAVEL_S}s ease-in-out ${delayRef.current}s infinite backwards, slider-comet-fade ${COMET_TRAVEL_S}s linear ${delayRef.current}s infinite backwards`
+    : 'none'
+  const common = {
+    d: pathD, pathLength: 100, strokeWidth: TRACK_THICKNESS * 0.5,
+    strokeLinecap: 'round', fill: 'none', strokeDasharray: `${COMET_LEN} 200`,
+  }
+  return (
+    <g style={{ opacity: hint ? 1 : 0 }}>
+      <path {...common} style={{ stroke: 'var(--live-bg-color, #05050d)', animation: anim }} onAnimationIteration={onLoopEnd} />
+      <path {...common} style={{ stroke: livePrimary(COMET_PRIMARY_ALPHA), animation: anim }} />
+    </g>
+  )
+}
 
 function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hintOpacity }) {
-  // A started comet always runs to its end (off the track): a new direction
-  // or hiding is taken only then.
-  const [hint, onLoopEnd] = useLoopLatch(hintDir)
   const isLeft = side === 'left'
   const w = CURVE_BOX_W, h = CURVE_BOX_H
 
@@ -145,14 +176,9 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
           <path d={pathD} style={{ stroke: UI_FILL }} strokeWidth={TRACK_THICKNESS}
                 strokeLinecap="round" fill="none"
                 strokeDasharray={`${dashLength} ${totalLength}`} strokeDashoffset={0} />
-          <path d={pathD} pathLength={100} stroke={UI_THUMB} strokeWidth={TRACK_THICKNESS * 0.5}
-                strokeLinecap="round" fill="none" strokeDasharray={`${COMET_LEN} 200`}
-                style={{
-                  opacity: hint ? 0.9 * hintOpacity : 0, transition: `opacity ${HINT_FADE_S}s ease-in-out`,
-                  filter: `drop-shadow(0 0 6px ${UI_THUMB_GLOW})`,
-                  // Starts from the beginning when shown or turned around (the latch switches at a loop's end).
-                  animation: hint ? `slider-comet-${hint} ${COMET_LOOP_S}s ease-in-out infinite` : 'none',
-                }} onAnimationIteration={onLoopEnd} />
+          <g style={{ opacity: hintOpacity, transition: `opacity ${HINT_FADE_S}s ease-in-out` }}>
+            {Array.from({ length: COMET_COUNT }, (_, k) => <Comet key={k} k={k} pathD={pathD} hintDir={hintDir} />)}
+          </g>
         </svg>
         <div style={{
           position: 'absolute',
