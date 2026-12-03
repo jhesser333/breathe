@@ -29,13 +29,17 @@ export const COUNT_CYCLES = 2          // 5-breath cycles to complete the level 
 export const COUNT_NEXT_MS = 4000      // last cycle's fall starts -> the next level's dot lights
 
 // Sync: the bell and pace rings at 6 s in / 6 s out, starting on the
-// user's next inhale (a turnaround past PACE_DEADBAND). The rings shimmer
+// user's next inhale (a turnaround past PACE_DEADBAND). The 3D scene loses
+// its color (HueSaturation post-process) while the breath is out of step with
+// the pace and gets it back in step
 // while the breath tracks the pace; it carries on with no end.
 export const PACE_DEADBAND = 0.08
 export const SYNC_INHALE_S = 6
 export const SYNC_EXHALE_S = 6
 export const SYNC_TOLERANCE = 0.35     // |breath - pace| at which the moment's sync reaches 0 (1 = exact)
-export const SYNC_SMOOTH_S = 0.6       // the shimmer follows sync with this time constant
+export const SYNC_SMOOTH_S = 0.6       // syncRef follows the moment's sync with this time constant
+export const SYNC_DESAT_MAX = 0.8      // out of step: the scene this much desaturated (0-1)
+export const SYNC_COLOR_SMOOTH_S = 1   // the desaturation eases with this time constant
 export const SYNC_WORD_BREATHS = 2     // "Inhale" / "Exhale" with the bells for this many paced breaths
 export const SYNC_WORD_FADE_MS = 800
 export const SYNC_WORD_SHOW_FRAC = 0.7 // each word fades out at this fraction of its phase

@@ -46,7 +46,7 @@ import BreathLengthControl from './BreathLengthControl'
 import InputTestReadout from './InputTestReadout'
 import PasscodeScreen from './PasscodeScreen'
 import { RESET_ON_UNLOCK, TESTING_DEFAULTS } from './passcode'
-import { EffectComposer, Bloom } from '@react-three/postprocessing'
+import { EffectComposer, Bloom, HueSaturation } from '@react-three/postprocessing'
 import { PALETTES } from './palettes'
 import { BREATH_CYCLE_PALETTES } from './breathCyclePalettes'
 import { MODE_INTRO, TEXT_A, TEXT_B, TEXTS, TEXT_A1_DIAGONAL, TEXT_A2_DIAGONAL, TEXT_B1_DIAGONAL, TEXT_B2_DIAGONAL, TEXT_B3, MODE_LABELS, TUTORIAL, MODE_SCREENS, TEST_BELL_LABEL, LEVEL_WORDS } from './copy'
@@ -60,7 +60,7 @@ import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
   TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
-  PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S,
+  PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_COLOR_SMOOTH_S,
   SYNC_WORD_BREATHS, SYNC_WORD_FADE_MS, SYNC_WORD_SHOW_FRAC,
 } from './levels'
 
@@ -169,6 +169,15 @@ const LABEL_LERP_S = 1   // slider label tertiary <-> text color lerp (paced Box
 const LABEL_DIM_OPACITY = 0.5   // label opacity in its tertiary state (1 when lit)
 const LABEL_GLOW_MULT = 10      // lit label's primary-color glow strength (text-shadow blur px per layer)
 const _labelColor = new THREE.Color()
+
+// Levels' Sync: the 3D render's saturation follows syncDesatRef (0 = full
+// color, 1 = SYNC_DESAT_MAX desaturated). The DOM UI isn't affected.
+function SyncDesatDriver({ effectRef, desatRef }) {
+  useFrame(() => {
+    if (effectRef.current) effectRef.current.saturation = -SYNC_DESAT_MAX * desatRef.current
+  })
+  return null
+}
 
 function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRef, wrapperRef, getLabelPhase, getHoldPhase }) {
   // Slider inhale/exhale labels: 0 = tertiary, 1 = text color (the phase to breathe now).
@@ -1358,7 +1367,9 @@ export default function App() {
   const [levelHintOpacity, setLevelHintOpacity] = useState(1)   // the cue's schedule step (1, 0.75, ... 0)
   const levelHintOpacityRef = useRef(1)
   const levelControlRef = useRef(null)   // the live control (null = sliders)
-  const syncRef = useRef(0)              // Sync: 0-1 how in step the breath is with the pace (rings shimmer)
+  const syncRef = useRef(0)              // Sync: 0-1 how in step the breath is with the pace
+  const syncDesatRef = useRef(0)         // Sync: 0-1 how drained of color the scene is (out of step)
+  const syncDesatEffectRef = useRef(null)
   levelControlRef.current = breathControl
   const clearLevelTimers = useCallback(() => {
     levelTimersRef.current.forEach(clearTimeout)
@@ -1569,6 +1580,9 @@ export default function App() {
       } else {
         syncRef.current = 0
       }
+      // Out of step, the scene drains of color; in step it comes back.
+      const desatTarget = L.paceStarted ? 1 - syncRef.current : 0
+      syncDesatRef.current += (desatTarget - syncDesatRef.current) * (1 - Math.exp(-dt / SYNC_COLOR_SMOOTH_S))
 
       // The cue (see CUE_* in levels.js): nonstop through Wake and Count's
       // first breaths, then a step fainter each breath; still too long brings
@@ -2178,6 +2192,7 @@ export default function App() {
     clearLevelTimers()
     levelRef.current = newLevelState()
     syncRef.current = 0
+    syncDesatRef.current = 0
     setLevelIndex(-1)
     setLevelNameVisible(false)
     levelHintRef.current = null
@@ -2521,14 +2536,16 @@ export default function App() {
         {showBackgroundArt && shapeOption === 'g' && <GroundTiesG mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && shapeOption === 'f' && <SideCloudsF mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && backgroundOption === 'rings' && <BackgroundRingsD baseColor={palette.background} emissiveColor={palette.secondaryColor} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} paceProgressRef={ringPaceProgressRef} livePaletteRef={livePaletteRef} />}
-        {showBackgroundArt && backgroundOption === 'rings' && <RingParticlesD textColor={palette.textColor} secondaryColor={palette.secondaryColor} tertiaryColor={palette.tertiaryColor} primaryColor={palette.primaryColor} paceProgressRef={ringPaceProgressRef} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} isBoxBreathing={mode === 'box'} boxPhaseRef={boxPhaseRef} boxProgressRef={boxProgressRef} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} syncRef={mode === 'levels' ? syncRef : null} />}
+        {showBackgroundArt && backgroundOption === 'rings' && <RingParticlesD textColor={palette.textColor} secondaryColor={palette.secondaryColor} tertiaryColor={palette.tertiaryColor} primaryColor={palette.primaryColor} paceProgressRef={ringPaceProgressRef} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} isBoxBreathing={mode === 'box'} boxPhaseRef={boxPhaseRef} boxProgressRef={boxProgressRef} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} />}
         {mode === 'slowing' && !isAmbientArt(shapeOption) && !usesCubeFlow(shapeOption) && <PacedBreathCountStarter gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} onStart={handlePacedCountStart} />}
         {mode === 'slowing' && (isAmbientArt(shapeOption) || usesCubeFlow(shapeOption)) && <PacedPhaseWatcher gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} onPhaseChange={handlePacedPhase} />}
-        {(mode === 'slowing' || tutorialPacedOn) && shapeOption === 'd' && <SlowingDownPaceRingsD gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} gateColor={palette.secondaryColor} emissiveColor={palette.primaryColor} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} syncRef={mode === 'levels' ? syncRef : null} />}
+        {(mode === 'slowing' || tutorialPacedOn) && shapeOption === 'd' && <SlowingDownPaceRingsD gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} gateColor={palette.secondaryColor} emissiveColor={palette.primaryColor} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} />}
         {showBackgroundArt && backgroundOption === 'b' && <BackgroundB gateColor={palette.secondaryColor} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} />}
         <EffectComposer>
           <Bloom luminanceThreshold={0.2} luminanceSmoothing={0.9} intensity={1.5} />
+          {mode === 'levels' && <HueSaturation ref={syncDesatEffectRef} saturation={0} />}
         </EffectComposer>
+        {mode === 'levels' && <SyncDesatDriver effectRef={syncDesatEffectRef} desatRef={syncDesatRef} />}
         {hasGates && mode !== 'box' && shapeOption !== 'h' && shapeOption !== 'i' && shapeOption !== 'j' && (
           <GatesComponent
             palette={palette}

@@ -35,12 +35,10 @@ import { HALO_RING_Z, RING_Y, BASE_RADIUS, BASE_TUBE, GATE_SCALE, EXHALE_SCALE }
 
 const MAX_SPAWN_RATE = 330        // particles/sec -- 1.5x the previous 220
 const MAX_SPAWN_PER_FRAME = 100
-const SYNC_SPAWN_BOOST = 1
 const SPARKLE_LIFETIME_MIN = 2.25
 const SPARKLE_LIFETIME_MAX = 4.5
-// Pool big enough for the fastest spawn rate (Listen's sync boost) over the
-// longest life, so a sparkle is never recycled while still visible (popping).
-const SPARKLE_PARTICLE_COUNT = Math.ceil(MAX_SPAWN_RATE * (1 + SYNC_SPAWN_BOOST) * SPARKLE_LIFETIME_MAX / 100) * 100
+// Pool big enough for the spawn rate over the longest life, so a sparkle is never recycled while still visible (popping).
+const SPARKLE_PARTICLE_COUNT = Math.ceil(MAX_SPAWN_RATE * SPARKLE_LIFETIME_MAX / 100) * 100
 const SPAWN_SENTINEL = -1e4
 // Quarter of the original 1.1, paired with the equally-scaled outward-speed
 // range below (peak travel distance is speed/(attract*e) -- scaling both by
@@ -50,7 +48,7 @@ const SPARKLE_ATTRACT_RATE = 0.275
 const NO_ATTRACT_CUTOFF = 1e6     // sentinel uAttractCutoff value meaning "no cutoff, decay normally" -- far beyond any real uTime
 // Sparkles match the Morph's own particles (MorphC): uSize 120 .. 240 with a
 // soft edge (were 200 .. 268, hard-edged).
-const SPARKLE_SIZE = 120
+const SPARKLE_SIZE = 60   // half the Morph's particles (120)
 const SPARKLE_SIZE_SPREAD = 1
 const SPARKLE_RATE_RAMP_UP_FRACTION = 0.3    // reaches max spawn rate at 30% of the way to full inhale
 
@@ -252,8 +250,7 @@ function sampleTorusPositions(count, scale = GATE_SCALE) {
   return positions
 }
 
-// syncRef (optional, Levels' Listen): in sync, sparkles spawn up to (1 + SYNC_SPAWN_BOOST)x as fast.
-export default function RingParticlesD({ textColor, secondaryColor, tertiaryColor, primaryColor, paceProgressRef, breathPhaseRef, gatesEnabledRef, isBoxBreathing, boxPhaseRef, boxProgressRef, livePaletteRef, paceArtFadeRef, syncRef }) {
+export default function RingParticlesD({ textColor, secondaryColor, tertiaryColor, primaryColor, paceProgressRef, breathPhaseRef, gatesEnabledRef, isBoxBreathing, boxPhaseRef, boxProgressRef, livePaletteRef, paceArtFadeRef }) {
   const spawnCursorRef = useRef(0)
   const spawnAccumulatorRef = useRef(0)
 
@@ -462,7 +459,6 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
     }
 
     // Ring sparkle: surface points with a rise-then-decay outward drift.
-    if (syncRef) spawnRate *= 1 + SYNC_SPAWN_BOOST * syncRef.current
     spawnAccumulatorRef.current += spawnRate * delta
     let toSpawn = Math.floor(spawnAccumulatorRef.current)
     if (toSpawn > 0) {

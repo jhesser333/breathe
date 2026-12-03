@@ -66,8 +66,8 @@ const holdStyle = (key) => ({
 // filled track): light over the empty part, dark over the fill.
 const COMET_LEN = 18
 const COMET_TRAVEL_S = 6      // one run, end to end (the 6-6 target pace)
-const COMET_COUNT = 5         // per track (8 merged into streaks: the round caps ate the gaps)
-const COMET_STAGGER_S = COMET_TRAVEL_S / COMET_COUNT   // 1.2 s: a small clear gap mid-track, past the caps
+const COMET_COUNT = 1         // per track: one comet, run after run (a train of 5-8 was tried)
+const COMET_STAGGER_S = COMET_TRAVEL_S / COMET_COUNT
 const COMET_FADE_IN_S = 0.5   // fades in over the start of each run...
 const COMET_FADE_S = 0.5      // ...and out over its end, instead of popping on or off
 const COMET_PRIMARY_ALPHA = 0.42   // over the background: between empty (0.25) and filled (~0.59)

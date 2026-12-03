@@ -33,9 +33,6 @@ const PULSE_EMISSIVE_MIN = 1
 const PULSE_EMISSIVE_MAX = 1.25
 const PULSE_MOVE_ALPHA_TARGET = 0.5    // Inhale/Exhale: pulse rings' own alpha ramp target
 const PULSE_MOVE_EMISSIVE_TARGET = 1   // Inhale/Exhale: pulse rings' own emissive-intensity ramp target
-const SHIMMER_GAIN = 0.8        // in sync: alpha/emissive x (1 + this) at full shimmer...
-const SHIMMER_TWINKLE = 0.35    // ...this much of which twinkles
-const SHIMMER_RATE = 9          // twinkle speed (rad/s)
 const EXHALE_RING_EMISSIVE_MULT = 3    // the Pulse/Hold Exhale ring's emissive x this (inner ring x1)
 const EXHALE_RING_PULSE_MULT = 2       // ...and its glow pulses (hold + phase start) rise this much more than the inner ring's
 
@@ -143,9 +140,14 @@ uniform float uFadeEndY;\n` + shader.fragmentShader
   return mat
 }
 
-// Pulse/Hold ring: shows only where |worldY - RING_Y| <= uRevealY (hard edge),
-// so it can grow from its middle and close back to it.
-const INNER_HALF_HEIGHT = PULSE_RING_SCALE[1] * (BASE_RADIUS + PULSE_RING_TUBE) * 1.01   // reveal 1 = the whole ring
+// Pulse/Hold ring: shows where |worldY - RING_Y| is under uRevealY, with a
+// soft edge REVEAL_EDGE_SOFT of its half-height wide, so it can grow from its
+// middle and close back to it.
+const INNER_HALF_HEIGHT = PULSE_RING_SCALE[1] * (BASE_RADIUS + PULSE_RING_TUBE) * 1.01
+const REVEAL_EDGE_SOFT = 0.25
+const REVEAL_BAND = REVEAL_EDGE_SOFT * INNER_HALF_HEIGHT
+// reveal 0-1 -> uRevealY: 0 = fully hidden, 1 = the whole ring at full alpha.
+const revealY = (reveal) => reveal * (INNER_HALF_HEIGHT + REVEAL_BAND)
 function makeYRevealMaterial(color, emissive) {
   const mat = new THREE.MeshStandardMaterial({
     color,
@@ -160,6 +162,7 @@ function makeYRevealMaterial(color, emissive) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRevealCenterY = { value: RING_Y }
     shader.uniforms.uRevealY = mat.userData.uRevealY
+    shader.uniforms.uRevealBand = { value: REVEAL_BAND }
     shader.vertexShader = 'varying float vRevealWorldY;\n' + shader.vertexShader
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -170,11 +173,12 @@ function makeYRevealMaterial(color, emissive) {
       `varying float vRevealWorldY;
 uniform float uRevealCenterY;
 uniform float uRevealY;
+uniform float uRevealBand;
 ` + shader.fragmentShader
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      if (abs(vRevealWorldY - uRevealCenterY) > uRevealY) discard;`
+      diffuseColor.a *= 1.0 - smoothstep(uRevealY - uRevealBand, uRevealY, abs(vRevealWorldY - uRevealCenterY));`
     )
   }
   return mat
@@ -204,9 +208,7 @@ export function usePaceRings({ gateColor, emissiveColor }) {
   // side -- the "other" ring, which starts the side at its movement target.
   // countStep: seconds between count rings and between hold pulses (Box
   // Breathing: one step / BOX_COUNTS).
-  // shimmer (0-1, Levels' Listen sync): brightens and twinkles every ring.
-  function update({ enabled, side, sideElapsed, moveDuration, holdDuration, numCountRings, countStep = PULSE_DURATION, live, fade = 1, holdExhaleRing = false, phaseStartPulse = false, shimmer = 0, time = 0 }) {
-    if (shimmer > 0) fade *= 1 + SHIMMER_GAIN * shimmer * (1 - SHIMMER_TWINKLE + SHIMMER_TWINKLE * Math.sin(time * SHIMMER_RATE))
+  function update({ enabled, side, sideElapsed, moveDuration, holdDuration, numCountRings, countStep = PULSE_DURATION, live, fade = 1, holdExhaleRing = false, phaseStartPulse = false }) {
     const inner = innerMat
     if (live) {
       if (inner) { inner.color.copy(live.secondary); inner.emissive.copy(live.primary) }
@@ -253,11 +255,11 @@ export function usePaceRings({ gateColor, emissiveColor }) {
       if (innerIsOwn) {
         inner.opacity = inHold ? ownAlpha : fade * PULSE_MOVE_ALPHA_TARGET
         inner.emissiveIntensity = inHold ? ownEmissive : fade * PULSE_MOVE_EMISSIVE_TARGET
-        inner.userData.uRevealY.value = (inHold ? 1 : moveT) * INNER_HALF_HEIGHT
+        inner.userData.uRevealY.value = revealY(inHold ? 1 : moveT)
       } else {
         inner.opacity = inHold ? 0 : fade * (PULSE_MOVE_ALPHA_TARGET + startPulseAlpha)
         inner.emissiveIntensity = inHold ? 0 : fade * (PULSE_MOVE_EMISSIVE_TARGET + startPulseEmissive)
-        inner.userData.uRevealY.value = (inHold ? 0 : 1 - moveT) * INNER_HALF_HEIGHT
+        inner.userData.uRevealY.value = revealY(inHold ? 0 : 1 - moveT)
       }
       if (live && innerIsOwn && inHold) inner.color.copy(live.primary)
     }
