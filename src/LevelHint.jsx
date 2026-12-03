@@ -129,8 +129,8 @@ export function LevelHint({ kind, dir, opacity = 1, bottom }) {
 // sits one line above it, in front of the Morph).
 const DOT_COL_PX = 72        // each dot's column (dot centers this far apart)
 const DOT_LABEL_SIZE = 13    // = the Home / Restart buttons' text
-const NAME_LINE_PX = NAME_SIZE * 1.2
-export function LevelBadge({ count, index, names, nameVisible, top, wordTop }) {
+export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nameSize = NAME_SIZE }) {
+  const lineH = nameSize * 1.2
   if (index < 0) return null
   return (
     <>
@@ -163,9 +163,9 @@ export function LevelBadge({ count, index, names, nameVisible, top, wordTop }) {
           primary (the Start button's text color), directly above them. */}
       <div style={{
         position: 'absolute', top: wordTop, left: 0, right: 0,
-        transform: `translateY(calc(-50% - ${NAME_LINE_PX}px))`,
+        transform: `translateY(calc(-50% - ${lineH}px))`,
         textAlign: 'center', pointerEvents: 'none', zIndex: 100, fontFamily: 'sans-serif',
-        color: PRIMARY, fontSize: NAME_SIZE,
+        color: PRIMARY, fontSize: nameSize,
         fontWeight: 700, lineHeight: 1.2, textShadow: OUTLINE_SHADOW,
         opacity: nameVisible ? 1 : 0, transition: 'opacity 1.5s ease',
       }}>

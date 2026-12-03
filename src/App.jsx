@@ -119,7 +119,11 @@ const TUTORIAL_DONE_SHOW_MS = 10000    // closing text shows this long, then fad
 const TUTORIAL_SUB_GAP_PX = 15         // extra space above the countdown line
 const PRACTICE_FREE_BREATHS = 1        // breaths with no text between "You got it!" and "Notice how..."
 const TUTORIAL_TEXT_LIFT_PX = 72       // 30 px tutorial text sits 2 lines (2 x 30 x 1.2) above the default spot
-const LEVEL_WORD_DROP_PX = 24          // Levels: the Inhale / Exhale words sit this much lower (the level name goes above them)
+// Levels: the level name and the Inhale / Exhale words share one size; the
+// name sits where it was, the words one line under it.
+const LEVEL_TEXT_SIZE = 45
+const LEVEL_WORD_LIFT_PX = 30          // the words' liftPx (TutorialText): 30 px above the default spot
+const LEVEL_WORD_DELAY_MS = 1000       // Breathe: the words fade in this long after the level name starts to
 const PRACTICE_AFTER_BREATHS = 2       // breaths after "Notice how..." before Part 2
 
 // Tutorial font sizes: mode explanation, paced captions (Inhale/Hold/Exhale), everything else.
@@ -1374,6 +1378,7 @@ export default function App() {
     // A new round (restartLevels): the palette it blooms into, and the dim-down
     // from bloomFrom that runs from redimAt before Wake listens.
     paletteIndex: 0, redimAt: 0, bloomFrom: null,
+    wordsAt: 0,   // Breathe: its words wait until then, then fade in over DIAG_FADE_IN_MS
   })
   const levelRef = useRef(newLevelState())
   const levelTimersRef = useRef([])
@@ -1402,6 +1407,7 @@ export default function App() {
     L.index = i
     L.cycles = 0
     L.levelDone = false
+    if (L.id === 'wake') L.wordsAt = performance.now() + LEVEL_WORD_DELAY_MS   // the name first, then the words
     setLevelIndex(i)
     setLevelNameVisible(true)
     levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
@@ -1477,12 +1483,14 @@ export default function App() {
     L.bloomFrom = livePaletteRef.current.background.clone()
     levelRef.current = L
     startPaletteLerpTo(next, null, LEVELS_REDIM_S, true)
+    // (startLevel below sets the words' delay; here they wait for the dark instead.)
     audioRef.current.setMasterLevel(0, LEVELS_REDIM_S)
     levelLater(() => {
       audioGroupIndexRef.current += 1
       audioRef.current.setCycle(audioGroupIndexRef.current, 0)
     }, LEVELS_REDIM_S * 1000)
     startLevel(0)
+    L.wordsAt = L.redimAt + LEVELS_REDIM_S * 1000
   }, [clearLevelTimers, levelLater, startLevel, startPaletteLerpTo])
   restartLevelsRef.current = restartLevels
 
@@ -1533,7 +1541,8 @@ export default function App() {
           } else {
             let word = 'exhale'
             if (L.word !== 'exhale') L.wordAt = now
-            const op = Math.min(b, (now - L.wordAt) / DIAG_FADE_IN_MS)
+            // (after the level name: wordsAt, then a 1 s fade in)
+            const op = Math.min(b, (now - L.wordAt) / DIAG_FADE_IN_MS) * THREE.MathUtils.clamp((now - L.wordsAt) / DIAG_FADE_IN_MS, 0, 1)
             if (word !== L.word) {
               L.word = word
               currentMainTextRef.current = LEVEL_WORDS.exhale
@@ -1596,6 +1605,8 @@ export default function App() {
                 if (L.word !== 'exhale') L.wordAt = now
                 op = Math.min(b, (now - L.wordAt) / DIAG_FADE_IN_MS)
               }
+              // The level name first: the words wait for wordsAt, then fade in.
+              op *= THREE.MathUtils.clamp((now - L.wordsAt) / DIAG_FADE_IN_MS, 0, 1)
             }
             if (word !== L.word) {
               L.word = word
@@ -2788,17 +2799,18 @@ export default function App() {
         )}
         {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} names={LEVELS.map((l) => l.name)}
           nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12}
-          wordTop={`calc(44% + ${24 - (TUTORIAL_TEXT_LIFT_PX - LEVEL_WORD_DROP_PX)}px)`} />}
+          wordTop={`calc(44% + ${24 - LEVEL_WORD_LIFT_PX}px)`} nameSize={LEVEL_TEXT_SIZE} />}
         {micCheckKey > 0 && <MicCheck statusRef={micCheckStatusRef} onSkip={finishMicCheck}
           onBell={(kind) => audioRef.current.testBell(BELL_INHALE_EXHALE, kind === 'inhale' ? BELL_INHALE_GAIN : 1)}
           onBellStop={() => audioRef.current.stopBell()} minimal={mode === 'levels'} />}
         <TutorialText region={tutorialScreenRegion} topPx={tutorialAtTop ? MODE_CAPTION_TOP + ((modeLabel || '').includes(': ') ? 4 : 3) * MODE_CAPTION_LINE_PX + INTRO_EXTRA_LINES * TEXT_SIZE_INTRO * 1.2 : null} text={tutorialText} visible={tutorialVisible} opacity={tutorialOpacity} fadeMs={tutorialFadeMs}
           size={tutorialAtTop ? TEXT_SIZE_INTRO
+            : mode === 'levels' ? LEVEL_TEXT_SIZE
             : (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale || tutorialText === TEXTS.boxHold) ? TEXT_SIZE_CAPTION
             : TEXT_SIZE_TUTORIAL}
           liftPx={tutorialAtTop ? 0
+            : mode === 'levels' ? LEVEL_WORD_LIFT_PX
             : (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale || tutorialText === TEXTS.boxHold) ? TEXT_SIZE_CAPTION * 1.2   // captions: 1 line up
-            : mode === 'levels' ? TUTORIAL_TEXT_LIFT_PX - LEVEL_WORD_DROP_PX
             : TUTORIAL_TEXT_LIFT_PX}
           subText={mode === 'box' && shapeOption !== 'h' && (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale) ? TEXTS.boxHold
             : usesScreens(mode) ? tutorialSub : null}
