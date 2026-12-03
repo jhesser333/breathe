@@ -56,12 +56,12 @@ import { UI_EDGE, UI_INTERIOR } from './uiColors'
 import { useBreathControl, requestTiltPermission, requestMicAccess, getTiltBeta, setTiltRange } from './useBreathControl'
 import { useWakeLock } from './useWakeLock'
 import MicCheck from './MicCheck'
-import { LevelHint, LevelBadge } from './LevelHint'
+import { LevelHint, LevelBadge, LevelWords } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
   TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_NEXT_MS, LEVELS_REDIM_S,
   PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
-  SYNC_WORD_BREATHS, SYNC_WORD_FADE_MS, SYNC_WORD_SHOW_FRAC,
+  SYNC_WORD_BREATHS, SYNC_WORD_SHOW_FRAC, WAKE_WORD_FADE_STEP, WAKE_LEVEL_BREATHS, WORD_END_HIGH, WORD_END_LOW, WORD_DELAY_MS, WORD_FADE_IN_S, WORD_FADE_OUT_S,
 } from './levels'
 
 const navPillStyle = {
@@ -1360,7 +1360,7 @@ export default function App() {
   // progress p (0-1) that blooms the background and fades the sound up.
   const newLevelState = () => ({
     id: null, index: -1, breaths: 0, stroke: 'low', low: Infinity, high: -Infinity, p: 0, done: false, doneAt: 0,
-    word: null, cueBreath: 0, hintDir: 'up', wordAt: 0, wordOpacity: -1, lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
+    hintDir: 'up', lastLevel: 0, betaMin: Infinity, betaMax: -Infinity, mins: [], maxs: [], lastBeta: null,
     // Sync: the breath's turnarounds (to start the pace on an inhale), then
     // the paced breath's phase.
     pace: { dir: 0, extreme: null },
@@ -1378,7 +1378,12 @@ export default function App() {
     // A new round (restartLevels): the palette it blooms into, and the dim-down
     // from bloomFrom that runs from redimAt before Wake listens.
     paletteIndex: 0, redimAt: 0, bloomFrom: null,
-    wordsAt: 0,   // Breathe: its words wait until then, then fade in over DIAG_FADE_IN_MS
+    wordsAt: 0,   // Breathe: its words wait until then (the level name first)
+    // Breathe's words (see WORD_* in levels.js): the last end reached
+    // ('top' / 'bottom' / null = not started), the breath's highest and lowest
+    // since then, the word waiting to show, and each word's state.
+    w: { end: null, hi: -Infinity, lo: Infinity, pending: null, inhale: { state: 'off', inAt: 0 }, exhale: { state: 'off', inAt: 0 } },
+    ended: false,   // Breathe: all its breaths done, Count on its way
   })
   const levelRef = useRef(newLevelState())
   const levelTimersRef = useRef([])
@@ -1389,6 +1394,15 @@ export default function App() {
   const [levelHintOpacity, setLevelHintOpacity] = useState(1)   // the cue's schedule step (1, 0.75, ... 0)
   const levelHintOpacityRef = useRef(1)
   const [levelHintBeat, setLevelHintBeat] = useState(null)   // Sync: the bell count (comet runs on each), else null
+  // Levels' Inhale / Exhale words (LevelWords): each one's target opacity and transition.
+  const WORDS_OFF = { inhale: { op: 0, s: 0, ease: 'linear' }, exhale: { op: 0, s: 0, ease: 'linear' } }
+  const [levelWords, setLevelWords] = useState(WORDS_OFF)
+  const showLevelWord = useCallback((word, op) => {
+    setLevelWords((w) => ({ ...w, [word]: { op, s: WORD_FADE_IN_S, ease: 'ease-in' } }))
+  }, [])
+  const fadeLevelWord = useCallback((word) => {
+    setLevelWords((w) => (w[word].op === 0 ? w : { ...w, [word]: { op: 0, s: WORD_FADE_OUT_S, ease: 'ease-in-out' } }))
+  }, [])
   const levelControlRef = useRef(null)   // the live control (null = sliders)
   const syncRef = useRef(0)              // Sync: 0-1 how in step the breath is with the pace
   const syncDesatRef = useRef(0)         // Sync: 0-1 how drained of color the scene is (out of step)
@@ -1408,6 +1422,7 @@ export default function App() {
     L.cycles = 0
     L.levelDone = false
     if (L.id === 'wake') L.wordsAt = performance.now() + LEVEL_WORD_DELAY_MS   // the name first, then the words
+    else { fadeLevelWord('inhale'); fadeLevelWord('exhale') }
     setLevelIndex(i)
     setLevelNameVisible(true)
     levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
@@ -1427,21 +1442,17 @@ export default function App() {
       L.paceStarted = false
       setTutorialPaced(true)   // mounts the gates / pace rings, idle until gatesEnabledRef
     }
-  }, [levelLater])
+  }, [levelLater, fadeLevelWord])
 
-  // Wake done (3 breaths, or the mic check finished): learn the tilt range,
-  // bloom the rest of the way, fade the sound up, then on to Count.
+  // Wake's bloom done (WAKE_BREATHS breaths, or the mic check finished):
+  // learn the tilt range, bloom the rest of the way and fade the sound up.
+  // Breathe carries on to WAKE_LEVEL_BREATHS (the Levels loop), except on the
+  // mic, which goes on to Count.
   const finishWake = useCallback(() => {
     const L = levelRef.current
     if (L.id !== 'wake' || L.done) return
     L.done = true
     L.doneAt = performance.now()
-    if (L.word) {
-      L.word = null
-      currentMainTextRef.current = ''
-      setTutorialOpacity(null)
-      hideCountText()
-    }
     if (levelControlRef.current === 'tilt' && L.mins.length >= 2) {
       const lo = L.mins.reduce((a, x) => a + x, 0) / L.mins.length
       const hi = L.maxs.reduce((a, x) => a + x, 0) / L.maxs.length
@@ -1449,8 +1460,11 @@ export default function App() {
       if (span >= TILT_MIN_SPAN_DEG) setTiltRange(lo + span * TILT_MARGIN, hi - span * TILT_MARGIN)
     }
     audioRef.current.setMasterLevel(1, WAKE_BLOOM_S)
-    levelLater(() => startLevel(1), WAKE_NEXT_MS)
-  }, [levelLater, startLevel, hideCountText])
+    if (levelControlRef.current === 'blow') {
+      L.ended = true
+      levelLater(() => startLevel(1), WAKE_NEXT_MS)
+    }
+  }, [levelLater, startLevel])
 
   // Sync done: a new round. The pace, bells and count stop, the world goes
   // back to the Morph alone and dims, the sound fades out, and Breathe starts
@@ -1469,12 +1483,8 @@ export default function App() {
     setTutorialArt('morph')
     setLevelHintBeat(null)
     syncRef.current = 0
-    if (old.word) {
-      currentMainTextRef.current = ''
-      setTutorialVisible(false)
-      tutorialVisibleRef.current = false
-    }
-    setTutorialOpacity(null)
+    fadeLevelWord('inhale')
+    fadeLevelWord('exhale')
     const next = (old.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length
     const L = newLevelState()
     L.settle = 'off'   // Tilt's Exhale-first step is for the session's start only
@@ -1491,7 +1501,7 @@ export default function App() {
     }, LEVELS_REDIM_S * 1000)
     startLevel(0)
     L.wordsAt = L.redimAt + LEVELS_REDIM_S * 1000
-  }, [clearLevelTimers, levelLater, startLevel, startPaletteLerpTo])
+  }, [clearLevelTimers, levelLater, startLevel, startPaletteLerpTo, fadeLevelWord])
   restartLevelsRef.current = restartLevels
 
   // Each frame while Levels runs: Wake's breath detection and bloom, its
@@ -1533,25 +1543,14 @@ export default function App() {
             L.settle = 'off'
             L.stroke = 'low'
             L.low = L.settleMin * (WAKE_STROKE / WAKE_TILT_STROKE_DEG)
-            if (L.word === 'exhale') L.word = 'next'
-            L.cueBreath = L.breaths
+            L.w.end = null   // the words start: "Inhale" next, the step's "Exhale" eases out
             L.hintDir = 'up'
             L.betaMin = beta
             L.betaMax = beta
-          } else {
-            let word = 'exhale'
-            if (L.word !== 'exhale') L.wordAt = now
-            // (after the level name: wordsAt, then a 1 s fade in)
-            const op = Math.min(b, (now - L.wordAt) / DIAG_FADE_IN_MS) * THREE.MathUtils.clamp((now - L.wordsAt) / DIAG_FADE_IN_MS, 0, 1)
-            if (word !== L.word) {
-              L.word = word
-              currentMainTextRef.current = LEVEL_WORDS.exhale
-              setTutorialText(LEVEL_WORDS.exhale)
-              setTutorialVisible(true)
-              tutorialVisibleRef.current = true
-              L.wordOpacity = -1
-            }
-            if (Math.abs(op - L.wordOpacity) > 0.01) { L.wordOpacity = op; setTutorialOpacity(op) }
+          } else if (L.w.exhale.state === 'off' && now >= L.wordsAt) {
+            // "Exhale" after the level name (the words below take over at the end).
+            L.w.exhale = { state: 'in', inAt: now }
+            showLevelWord('exhale', 1)
           }
         }
       }
@@ -1560,75 +1559,86 @@ export default function App() {
           // (dimming down for the new round)
         } else if (!L.done && L.settle === 'on') {
           // (the Exhale step above: no strokes, progress or sound yet)
-        } else if (!L.done) {
-          // Tilt detects on the raw angle, so a range outside the fixed one still wakes.
-          const sig = beta !== null ? beta * (WAKE_STROKE / WAKE_TILT_STROKE_DEG) : b
-          if (beta !== null) { L.betaMin = Math.min(L.betaMin, beta); L.betaMax = Math.max(L.betaMax, beta) }
-          let partial
-          if (L.stroke === 'low') {
-            L.low = Math.min(L.low, sig)
-            if (sig - L.low >= WAKE_STROKE) { L.stroke = 'high'; L.high = sig }
-            partial = 0.5 * Math.min(1, Math.max(0, (sig - L.low) / (2 * WAKE_STROKE)))
-          } else {
-            L.high = Math.max(L.high, sig)
-            partial = 0.5 + 0.5 * Math.min(1, Math.max(0, (L.high - sig) / (2 * WAKE_STROKE)))
-            if (L.high - sig >= WAKE_STROKE) {
-              L.stroke = 'low'
-              L.low = sig
-              L.breaths++
-              partial = 0
-              if (beta !== null) {
-                L.mins.push(L.betaMin)
-                L.maxs.push(L.betaMax)
-                L.betaMin = beta
-                L.betaMax = beta
-              }
-            }
-          }
-          L.p = Math.max(L.p, Math.min(WAKE_PROGRESS_CAP, (L.breaths + partial) / WAKE_BREATHS))
-          if (control !== 'blow') {
-            // The mic's Wake ends with its mic check (finishMicCheck), and its
-            // sound stays off until then (the check needs quiet).
-            if (L.p - L.lastLevel > 0.02) { L.lastLevel = L.p; audioRef.current.setMasterLevel(L.p, 0.3) }
-            // First WAKE_CUE_BREATHS breaths: "Inhale" fades as you inhale,
-            // "Exhale" as you exhale (cueBreath: which breath the word belongs to).
-            let word = null
-            let op = 0
-            if (L.breaths < WAKE_CUE_BREATHS) {
-              // A new breath: "Exhale" keeps fading with the breath until low, then "Inhale" takes over.
-              if (L.cueBreath !== L.breaths && (L.word !== 'exhale' || b < 0.3)) { L.cueBreath = L.breaths; if (L.word === 'exhale') L.word = 'next' }
-              if (L.word !== 'exhale' && b < 0.85) {
-                word = 'inhale'
-                op = 1 - THREE.MathUtils.smoothstep(b, 0, 0.9)
-              } else {
-                word = 'exhale'
-                if (L.word !== 'exhale') L.wordAt = now
-                op = Math.min(b, (now - L.wordAt) / DIAG_FADE_IN_MS)
-              }
-              // The level name first: the words wait for wordsAt, then fade in.
-              op *= THREE.MathUtils.clamp((now - L.wordsAt) / DIAG_FADE_IN_MS, 0, 1)
-            }
-            if (word !== L.word) {
-              L.word = word
-              const text = word === 'inhale' ? LEVEL_WORDS.inhale : word === 'exhale' ? LEVEL_WORDS.exhale : ''
-              currentMainTextRef.current = text
-              if (word) {
-                setTutorialText(text)
-                setTutorialVisible(true)
-                tutorialVisibleRef.current = true
-              } else {
-                setTutorialOpacity(null)
-                setTutorialFadeMs(COUNT_FADE_MS)
-                setTutorialVisible(false)
-                tutorialVisibleRef.current = false
-              }
-              L.wordOpacity = -1
-            }
-            if (word && Math.abs(op - L.wordOpacity) > 0.01) { L.wordOpacity = op; setTutorialOpacity(op) }
-          }
-          if (control !== 'blow' && L.breaths >= WAKE_BREATHS) finishWake()
         } else {
-          L.p = Math.max(L.p, Math.min(1, WAKE_PROGRESS_CAP + (1 - WAKE_PROGRESS_CAP) * (now - L.doneAt) / (WAKE_BLOOM_S * 1000)))
+          if (!L.ended) {
+            // Tilt detects on the raw angle, so a range outside the fixed one still wakes.
+            const sig = beta !== null ? beta * (WAKE_STROKE / WAKE_TILT_STROKE_DEG) : b
+            if (beta !== null) { L.betaMin = Math.min(L.betaMin, beta); L.betaMax = Math.max(L.betaMax, beta) }
+            let partial
+            if (L.stroke === 'low') {
+              L.low = Math.min(L.low, sig)
+              if (sig - L.low >= WAKE_STROKE) { L.stroke = 'high'; L.high = sig }
+              partial = 0.5 * Math.min(1, Math.max(0, (sig - L.low) / (2 * WAKE_STROKE)))
+            } else {
+              L.high = Math.max(L.high, sig)
+              partial = 0.5 + 0.5 * Math.min(1, Math.max(0, (L.high - sig) / (2 * WAKE_STROKE)))
+              if (L.high - sig >= WAKE_STROKE) {
+                L.stroke = 'low'
+                L.low = sig
+                L.breaths++
+                partial = 0
+                if (beta !== null) {
+                  L.mins.push(L.betaMin)
+                  L.maxs.push(L.betaMax)
+                  L.betaMin = beta
+                  L.betaMax = beta
+                }
+              }
+            }
+            if (!L.done) {
+              L.p = Math.max(L.p, Math.min(WAKE_PROGRESS_CAP, (L.breaths + partial) / WAKE_BREATHS))
+              // The mic's Wake ends with its mic check (finishMicCheck), and its
+              // sound stays off until then (the check needs quiet).
+              if (control !== 'blow' && L.p - L.lastLevel > 0.02) { L.lastLevel = L.p; audioRef.current.setMasterLevel(L.p, 0.3) }
+              if (control !== 'blow' && L.breaths >= WAKE_BREATHS) finishWake()
+            }
+            if (control !== 'blow' && L.breaths >= WAKE_LEVEL_BREATHS) {
+              L.ended = true
+              levelLater(() => startLevel(1), WAKE_NEXT_MS)
+            }
+          }
+          if (L.done) L.p = Math.max(L.p, Math.min(1, WAKE_PROGRESS_CAP + (1 - WAKE_PROGRESS_CAP) * (now - L.doneAt) / (WAKE_BLOOM_S * 1000)))
+          // The words (WORD_* in levels.js): reaching an end (or turning back
+          // from it) brings that end's word WORD_DELAY_MS later, easing in;
+          // once in and the breath has left that end, it eases out. Full for
+          // WAKE_CUE_BREATHS breaths, then a step fainter each breath.
+          if (control !== 'blow' && L.settle === 'off') {
+            const W = L.w
+            const levelFor = (n) => (n < WAKE_CUE_BREATHS ? 1 : Math.max(0, 1 - (n - WAKE_CUE_BREATHS + 1) * WAKE_WORD_FADE_STEP))
+            const fire = (end) => {
+              W.end = end
+              W.hi = b
+              W.lo = b
+              const word = end === 'top' ? 'exhale' : 'inhale'
+              const op = L.ended ? 0 : levelFor(L.breaths)
+              W.pending = op > 0 ? { word, op, at: Math.max(now + WORD_DELAY_MS, L.wordsAt) } : null
+            }
+            if (W.end === null) fire('bottom')   // the start (or the Tilt step's end): "Inhale" next
+            else if (W.end === 'bottom') {
+              W.hi = Math.max(W.hi, b)
+              W.lo = Math.min(W.lo, b)
+              if (b >= WORD_END_HIGH || (W.hi - W.lo >= WAKE_STROKE && W.hi - b > CUE_DEADBAND)) fire('top')
+            } else {
+              W.hi = Math.max(W.hi, b)
+              W.lo = Math.min(W.lo, b)
+              if (b <= WORD_END_LOW || (W.hi - W.lo >= WAKE_STROKE && b - W.lo > CUE_DEADBAND)) fire('bottom')
+            }
+            if (W.pending && now >= W.pending.at) {
+              const { word, op } = W.pending
+              W.pending = null
+              const other = word === 'inhale' ? 'exhale' : 'inhale'
+              if (W[other].state === 'in') { W[other].state = 'out'; fadeLevelWord(other) }
+              W[word] = { state: 'in', inAt: now }
+              showLevelWord(word, op)
+            }
+            for (const word of ['inhale', 'exhale']) {
+              if (W[word].state !== 'in' || now - W[word].inAt < WORD_FADE_IN_S * 1000) continue
+              // Left its end: the other end reached, or moved off by the deadband.
+              const mine = word === 'inhale' ? 'bottom' : 'top'
+              const left = W.end !== mine || (word === 'inhale' ? b - W.lo > CUE_DEADBAND : W.hi - b > CUE_DEADBAND)
+              if (left) { W[word].state = 'out'; fadeLevelWord(word) }
+            }
+          }
         }
         if (!redimming && (!paletteLerpRef.current || paletteLerpRef.current.skipBackground)) {
           full.set(BREATH_CYCLE_PALETTES[L.paletteIndex].background)
@@ -1676,19 +1686,10 @@ export default function App() {
           setLevelHintBeat(L.beat)
           // The first paced breaths: the word fades in with its bell.
           if (L.pacedBreaths <= SYNC_WORD_BREATHS) {
-            const text = ph === 'inhale' ? LEVEL_WORDS.inhale : LEVEL_WORDS.exhale
-            currentMainTextRef.current = text
-            setTutorialOpacity(null)
-            setTutorialFadeMs(SYNC_WORD_FADE_MS)
-            setTutorialText(text)
-            setTutorialVisible(true)
-            tutorialVisibleRef.current = true
+            fadeLevelWord(ph === 'inhale' ? 'exhale' : 'inhale')
+            showLevelWord(ph, 1)
             const dur = ph === 'inhale' ? inhaleDuration : exhaleDuration
-            levelLater(() => {
-              if (currentMainTextRef.current !== text) return
-              setTutorialVisible(false)
-              tutorialVisibleRef.current = false
-            }, dur * SYNC_WORD_SHOW_FRAC * 1000)
+            levelLater(() => fadeLevelWord(ph), dur * SYNC_WORD_SHOW_FRAC * 1000)
           }
         }
         // How in step the breath is right now: the closest the breath is to
@@ -1758,7 +1759,7 @@ export default function App() {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [mode, finishWake, levelLater])
+  }, [mode, finishWake, levelLater, startLevel, showLevelWord, fadeLevelWord])
 
   // "Remember to move the sliders..." after TUTORIAL_REMIND_MS still (Tutorial
   // Parts 1 and 2, Slowing Down's recording).
@@ -2338,6 +2339,7 @@ export default function App() {
     setLevelNameVisible(false)
     levelHintRef.current = null
     setLevelHint(null)
+    setLevelWords(WORDS_OFF)
     setLevelHintBeat(null)
     setContinueVisible(false)
     setTutorialArt('morph')
@@ -2519,6 +2521,7 @@ export default function App() {
     levelRef.current = newLevelState()
     setLevelIndex(-1)
     setLevelHint(null)
+    setLevelWords(WORDS_OFF)
     setLevelHintBeat(null)
     levelHintRef.current = null
     setContinueVisible(false)
@@ -2800,6 +2803,8 @@ export default function App() {
         {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} names={LEVELS.map((l) => l.name)}
           nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12}
           wordTop={`calc(44% + ${24 - LEVEL_WORD_LIFT_PX}px)`} nameSize={LEVEL_TEXT_SIZE} />}
+        {mode === 'levels' && <LevelWords words={levelWords} top={`calc(44% + ${24 - LEVEL_WORD_LIFT_PX}px)`} size={LEVEL_TEXT_SIZE}
+          inhaleText={LEVEL_WORDS.inhale} exhaleText={LEVEL_WORDS.exhale} />}
         {micCheckKey > 0 && <MicCheck statusRef={micCheckStatusRef} onSkip={finishMicCheck}
           onBell={(kind) => audioRef.current.testBell(BELL_INHALE_EXHALE, kind === 'inhale' ? BELL_INHALE_GAIN : 1)}
           onBellStop={() => audioRef.current.stopBell()} minimal={mode === 'levels'} />}

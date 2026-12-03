@@ -150,7 +150,7 @@ export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nam
             }} />
             {/* The current level's name stays under its dot until the next level's fades in. */}
             <div style={{
-              color: 'var(--live-text-color, rgba(255,255,255,0.7))', fontSize: DOT_LABEL_SIZE,
+              color: PRIMARY, fontSize: DOT_LABEL_SIZE, fontWeight: 700,
               letterSpacing: '0.03em', whiteSpace: 'nowrap',
               opacity: i === index ? 1 : 0, transition: 'opacity 1.5s ease',
             }}>
@@ -172,5 +172,27 @@ export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nam
         {names[index]}
       </div>
     </>
+  )
+}
+
+// Levels' Inhale / Exhale words: both stacked in one spot, so one can ease
+// out while the other eases in. words: { inhale: { op, s, ease }, exhale: ... }
+// -- each word's target opacity and the transition to it (set at events by
+// App, never per frame). top: CSS top of the line's center.
+export function LevelWords({ words, top, size, inhaleText, exhaleText }) {
+  const style = (w) => ({
+    gridArea: '1 / 1', textAlign: 'center',
+    color: 'var(--live-text-color, rgba(255,255,255,0.9))', fontSize: size,
+    fontWeight: 700, lineHeight: 1.2, textShadow: OUTLINE_SHADOW,
+    opacity: w.op, transition: `opacity ${w.s}s ${w.ease}`,
+  })
+  return (
+    <div style={{
+      position: 'absolute', top, left: 0, right: 0, transform: 'translateY(-50%)',
+      display: 'grid', justifyItems: 'center', pointerEvents: 'none', zIndex: 100, fontFamily: 'sans-serif',
+    }}>
+      <div style={style(words.inhale)}>{inhaleText}</div>
+      <div style={style(words.exhale)}>{exhaleText}</div>
+    </div>
   )
 }

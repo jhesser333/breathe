@@ -12,7 +12,18 @@ export const LEVELS = [
 // (box px from the top = 80, in the gap between the tracks; see LevelHint).
 export const HINT_GAP_BOTTOM = 212   // 136 + ~2 cm (76 CSS px) higher
 export const WAKE_BREATHS = 3          // breaths to wake the world (Blow on the Mic: the mic check's 3 blows)
-export const WAKE_CUE_BREATHS = 2     // Inhale/Exhale words and the quick cue last this many breaths
+export const WAKE_CUE_BREATHS = 3     // Inhale/Exhale words at full for this many breaths...
+export const WAKE_WORD_FADE_STEP = 0.25 // ...then each breath's words this much fainter (0.75, 0.5, 0.25)
+export const WAKE_LEVEL_BREATHS = 6    // Breathe ends after this many breaths (the bloom is done after WAKE_BREATHS)
+// The words (Breathe; Sync uses the fades): a word is triggered when the breath
+// reaches the end (WORD_END_HIGH / LOW) or turns back from it, shows
+// WORD_DELAY_MS later, eases in over WORD_FADE_IN_S, and once in and the
+// breath has left that end, eases out over WORD_FADE_OUT_S.
+export const WORD_END_HIGH = 0.95
+export const WORD_END_LOW = 0.05
+export const WORD_DELAY_MS = 1000
+export const WORD_FADE_IN_S = 1
+export const WORD_FADE_OUT_S = 3
 export const WAKE_STROKE = 0.25        // a breath = an inhale then an exhale each at least this far (0-1)
 export const WAKE_TILT_STROKE_DEG = 10 // Tilt: the same, in degrees of raw tilt (works before the range is learned)
 export const WAKE_DIM_BG = '#05050d'   // the background before it blooms to the palette's
@@ -53,8 +64,7 @@ export const SYNC_DESAT_MAX = 0.8      // out of step: the scene this much desat
 export const SYNC_DRAIN_S = 5          // out of step: the color drains with this time constant (slow to decide)
 export const SYNC_RECOVER_S = 1.5      // back in step: the color returns with this one (quick to forgive)
 export const SYNC_WORD_BREATHS = 2     // "Inhale" / "Exhale" with the bells for this many paced breaths
-export const SYNC_WORD_FADE_MS = 800
-export const SYNC_WORD_SHOW_FRAC = 0.7 // each word fades out at this fraction of its phase
+export const SYNC_WORD_SHOW_FRAC = 0.5 // each word starts its 3 s fade-out at this fraction of its phase (gone by the next bell)
 
 // Sync ends after SYNC_CYCLES 5-breath cycles: SYNC_NEXT_MS after the last
 // cycle's fall starts, Levels starts over at Breathe in the next palette and
