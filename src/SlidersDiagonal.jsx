@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useTouchSlider } from './useTouchSlider'
-import { useLoopLatch } from './LevelHint'
 import { UI_EDGE, UI_INTERIOR, UI_FILL, UI_THUMB, UI_THUMB_GLOW, livePrimary } from './uiColors'
 import {
   CURVE_BOX_W, CURVE_BOX_H, TRACK_THICKNESS, THUMB_SIZE,
@@ -68,8 +67,6 @@ const holdStyle = (key) => ({
 const COMET_TRAIL_S = 1.5     // the tail is where the head was this long ago
 const COMET_SAMPLES = 60      // keyframes per run (the easing is baked in)
 const COMET_TRAVEL_S = 6      // one run, end to end (the 6-6 target pace)
-const COMET_COUNT = 1         // per track: one comet, run after run (a train of 5-8 was tried)
-const COMET_STAGGER_S = COMET_TRAVEL_S / COMET_COUNT
 const COMET_FADE_IN_S = 0.5   // fades in over the start of each run...
 const COMET_FADE_S = 0.5      // ...and out over its end, instead of popping on or off
 const COMET_PRIMARY_ALPHA = 0.42   // over the background: between empty (0.25) and filled (~0.59)
@@ -105,28 +102,20 @@ const cometCss = cometMove('slider-comet-move-up', false) + cometMove('slider-co
 }`
 const HINT_FADE_S = 1   // the cue schedule's opacity steps (App, CUE_* in levels.js)
 
-// One comet of the train. It takes a new direction (or hides) only when its
-// own run ends, off the track. Shown from nothing it waits k staggers, so the
-// train streams in from the start; turning around it restarts at once,
-// which keeps the stagger it already had.
-function Comet({ k, pathD, hintDir }) {
-  const [hint, onLoopEnd] = useLoopLatch(hintDir)
-  const prevRef = useRef(null)
-  const delayRef = useRef(0)
-  if (hint !== prevRef.current) {
-    delayRef.current = prevRef.current === null ? k * COMET_STAGGER_S : 0
-    prevRef.current = hint
-  }
-  const anim = hint
-    ? `slider-comet-move-${hint} ${COMET_TRAVEL_S}s linear ${delayRef.current}s infinite backwards, slider-comet-fade ${COMET_TRAVEL_S}s linear ${delayRef.current}s infinite backwards`
-    : 'none'
+// The free-running comet (before Sync): it follows hintDir directly and is
+// keyed by it, so when the thumb reaches the end and the cue flips, the next
+// run starts at once from the new start (the old one was already wiped by
+// the thumb, see the wipe mask in DiagonalTrack).
+function Comet({ pathD, dir }) {
+  if (!dir) return null
+  const anim = `slider-comet-move-${dir} ${COMET_TRAVEL_S}s linear 0s infinite backwards, slider-comet-fade ${COMET_TRAVEL_S}s linear 0s infinite backwards`
   const common = {
     d: pathD, pathLength: 100, strokeWidth: TRACK_THICKNESS * 0.5,
     strokeLinecap: 'round', fill: 'none',
   }
   return (
-    <g style={{ opacity: hint ? 1 : 0 }}>
-      <path {...common} style={{ stroke: 'var(--live-bg-color, #05050d)', animation: anim }} onAnimationIteration={onLoopEnd} />
+    <g>
+      <path {...common} style={{ stroke: 'var(--live-bg-color, #05050d)', animation: anim }} />
       <path {...common} style={{ stroke: livePrimary(COMET_PRIMARY_ALPHA), animation: anim }} />
     </g>
   )
@@ -156,6 +145,7 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
   const { totalLength } = useMemo(() => sampleCurve(side, w, h), [side])
   const pathD = useMemo(() => getPathD(side, w, h), [side])
   const edgeMaskId = `slider-edge-${side}`
+  const wipeMaskId = `slider-comet-wipe-${side}`
 
   const rawArcFrac = isLeft ? value : 1 - value
   const thumb = pointAtArcFrac(side, rawArcFrac, w, h)
@@ -205,6 +195,13 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
               <rect x={-w} y={-h} width={w * 3} height={h * 3} fill="white" />
               <path d={pathD} stroke="black" strokeWidth={TRACK_THICKNESS} strokeLinecap="round" fill="none" />
             </mask>
+            {/* The comet shows only ahead of the thumb (toward the end it's
+                heading for): whatever the thumb passes is wiped away. */}
+            <mask id={wipeMaskId} maskUnits="userSpaceOnUse" x={-w} y={-h} width={w * 3} height={h * 3}>
+              <path d={pathD} pathLength={100} stroke="white" strokeWidth={TRACK_THICKNESS + 10} strokeLinecap="round" fill="none"
+                    strokeDasharray={hintDir === 'down' ? `${100 * rawArcFrac} 300` : `${100 - 100 * rawArcFrac + 10} 300`}
+                    strokeDashoffset={hintDir === 'down' ? 0 : -100 * rawArcFrac} />
+            </mask>
           </defs>
           <path d={pathD} style={{ stroke: UI_EDGE }} strokeWidth={TRACK_THICKNESS + 2}
                 strokeLinecap="round" fill="none" mask={`url(#${edgeMaskId})`} />
@@ -213,10 +210,10 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
           <path d={pathD} style={{ stroke: UI_FILL }} strokeWidth={TRACK_THICKNESS}
                 strokeLinecap="round" fill="none"
                 strokeDasharray={`${dashLength} ${totalLength}`} strokeDashoffset={0} />
-          <g style={{ opacity: hintOpacity, transition: `opacity ${HINT_FADE_S}s ease-in-out` }}>
+          <g mask={`url(#${wipeMaskId})`} style={{ opacity: hintOpacity, transition: `opacity ${HINT_FADE_S}s ease-in-out` }}>
             {hintBeat != null
               ? <BeatComet key={`beat-${hintBeat}`} pathD={pathD} dir={hintDir} />
-              : Array.from({ length: COMET_COUNT }, (_, k) => <Comet key={k} k={k} pathD={pathD} hintDir={hintDir} />)}
+              : <Comet key={`dir-${hintDir}`} pathD={pathD} dir={hintDir} />}
           </g>
         </svg>
         <div style={{

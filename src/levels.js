@@ -63,4 +63,8 @@ export const CUE_FULL_COUNT_BREATHS = 5
 export const CUE_FADE_STEP = 0.25
 export const CUE_REMIND_MS = 3000
 export const CUE_DEADBAND = 0.08       // inhale-start detection for the cue's breath count
+// The cue flips at the ends: toward Exhale once the breath reaches CUE_FLIP_HIGH,
+// back toward Inhale at CUE_FLIP_LOW (the slider comet's next run starts then).
+export const CUE_FLIP_HIGH = 0.95
+export const CUE_FLIP_LOW = 0.05
 export const TILT_MOVE_DEG = 4         // Tilt: a change this big counts as moving (hides the cue)
