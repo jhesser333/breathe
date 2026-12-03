@@ -56,6 +56,15 @@ export const SYNC_WORD_BREATHS = 2     // "Inhale" / "Exhale" with the bells for
 export const SYNC_WORD_FADE_MS = 800
 export const SYNC_WORD_SHOW_FRAC = 0.7 // each word fades out at this fraction of its phase
 
+// Sync ends after SYNC_CYCLES 5-breath cycles: SYNC_NEXT_MS after the last
+// cycle's fall starts, Levels starts over at Breathe in the next palette and
+// sound group. The world dims and the sound fades out over LEVELS_REDIM_S,
+// then Breathe's breaths bloom it again. (In Levels the palette and sound
+// change only there, not every 5 breaths.)
+export const SYNC_CYCLES = 3
+export const SYNC_NEXT_MS = 4000
+export const LEVELS_REDIM_S = 2.5
+
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots
 // The control cue (Touch ring, Tilt phone, slider comet): it plays

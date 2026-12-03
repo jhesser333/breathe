@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_NEXT_MS, LEVELS_REDIM_S,
   PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
   SYNC_WORD_BREATHS, SYNC_WORD_FADE_MS, SYNC_WORD_SHOW_FRAC,
 } from './levels'
@@ -119,6 +119,7 @@ const TUTORIAL_DONE_SHOW_MS = 10000    // closing text shows this long, then fad
 const TUTORIAL_SUB_GAP_PX = 15         // extra space above the countdown line
 const PRACTICE_FREE_BREATHS = 1        // breaths with no text between "You got it!" and "Notice how..."
 const TUTORIAL_TEXT_LIFT_PX = 72       // 30 px tutorial text sits 2 lines (2 x 30 x 1.2) above the default spot
+const LEVEL_WORD_DROP_PX = 24          // Levels: the Inhale / Exhale words sit this much lower (the level name goes above them)
 const PRACTICE_AFTER_BREATHS = 2       // breaths after "Notice how..." before Part 2
 
 // Tutorial font sizes: mode explanation, paced captions (Inhale/Hold/Exhale), everything else.
@@ -186,7 +187,8 @@ function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRe
   const holdPRef = useRef({ in: 0, out: 0 })
   useFrame((state, delta) => {
     if (paletteLerpRef.current) {
-      const { fromTertiary, fromPrimary, fromSecondary, fromBackground, fromText, toIndex, startTime, duration } = paletteLerpRef.current
+      if (paletteLerpRef.current.startTime === null) paletteLerpRef.current.startTime = state.clock.elapsedTime
+      const { fromTertiary, fromPrimary, fromSecondary, fromBackground, fromText, toIndex, startTime, duration, skipBackground } = paletteLerpRef.current
       const now = state.clock.elapsedTime
       const t = THREE.MathUtils.clamp((now - startTime) / Math.max(0.01, duration ?? PALETTE_LERP_DURATION), 0, 1)
       const to = BREATH_CYCLE_PALETTES[toIndex]
@@ -194,7 +196,7 @@ function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRe
       live.tertiary.copy(fromTertiary).lerp(new THREE.Color(to.tertiaryColor), t)
       live.primary.copy(fromPrimary).lerp(new THREE.Color(to.primaryColor), t)
       live.secondary.copy(fromSecondary).lerp(new THREE.Color(to.secondaryColor), t)
-      live.background.copy(fromBackground).lerp(new THREE.Color(to.background), t)
+      if (!skipBackground) live.background.copy(fromBackground).lerp(new THREE.Color(to.background), t)
       live.text.copy(fromText).lerp(new THREE.Color(to.textColor), t)
       if (t >= 1) {
         paletteCycleIndexRef.current = toIndex
@@ -523,9 +525,12 @@ export default function App() {
     text: new THREE.Color(PALETTES.teal.textColor),
   })
   // Lerp the live palette from wherever it is now to BREATH_CYCLE_PALETTES[toIndex].
-  const startPaletteLerpTo = useCallback((toIndex, now, duration = PALETTE_LERP_DURATION) => {
+  // now: the R3F clock's time, or null = PaletteLerpDriver's next frame.
+  // skipBackground: the background is left to its owner (Levels' Wake bloom).
+  const startPaletteLerpTo = useCallback((toIndex, now, duration = PALETTE_LERP_DURATION, skipBackground = false) => {
     const live = livePaletteRef.current
     paletteLerpRef.current = {
+      skipBackground,
       fromTertiary: live.tertiary.clone(),
       fromPrimary: live.primary.clone(),
       fromSecondary: live.secondary.clone(),
@@ -537,6 +542,9 @@ export default function App() {
     }
   }, [])
   const handleBreathPaletteCycle = useCallback((now) => {
+    // Levels: the palette and sound hold for the whole round (they change as
+    // Breathe starts over, restartLevels).
+    if (modeRef.current === 'levels') return
     // Audio moves to its next group with the palette (breathAudio.js).
     audioGroupIndexRef.current += 1
     audioRef.current.setCycle(audioGroupIndexRef.current)
@@ -1361,6 +1369,11 @@ export default function App() {
     // Tilt: the Exhale-first step when the phone starts up (null = not yet
     // decided, 'on', 'off'), with its highest and lowest raw tilt.
     settle: null, settleMax: -Infinity, settleMin: Infinity,
+    // Count / Sync: 5-breath cycles finished in this level (and whether it's done).
+    cycles: 0, levelDone: false,
+    // A new round (restartLevels): the palette it blooms into, and the dim-down
+    // from bloomFrom that runs from redimAt before Wake listens.
+    paletteIndex: 0, redimAt: 0, bloomFrom: null,
   })
   const levelRef = useRef(newLevelState())
   const levelTimersRef = useRef([])
@@ -1387,6 +1400,8 @@ export default function App() {
     const L = levelRef.current
     L.id = LEVELS[i].id
     L.index = i
+    L.cycles = 0
+    L.levelDone = false
     setLevelIndex(i)
     setLevelNameVisible(true)
     levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
@@ -1431,12 +1446,52 @@ export default function App() {
     levelLater(() => startLevel(1), WAKE_NEXT_MS)
   }, [levelLater, startLevel, hideCountText])
 
+  // Sync done: a new round. The pace, bells and count stop, the world goes
+  // back to the Morph alone and dims, the sound fades out, and Breathe starts
+  // over (words and cue as the first time), blooming into the next palette
+  // and sound group.
+  const restartLevelsRef = useRef(null)
+  const restartLevels = useCallback(() => {
+    const old = levelRef.current
+    if (old.id !== 'sync') return
+    clearLevelTimers()
+    gatesEnabledRef.current = false
+    pacedCueStageRef.current = 'off'
+    breathPhaseRef.current = 'exhale'
+    breathCountingEnabledRef.current = false
+    setTutorialPaced(false)
+    setTutorialArt('morph')
+    setLevelHintBeat(null)
+    syncRef.current = 0
+    if (old.word) {
+      currentMainTextRef.current = ''
+      setTutorialVisible(false)
+      tutorialVisibleRef.current = false
+    }
+    setTutorialOpacity(null)
+    const next = (old.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length
+    const L = newLevelState()
+    L.settle = 'off'   // Tilt's Exhale-first step is for the session's start only
+    L.paletteIndex = next
+    L.redimAt = performance.now()
+    L.bloomFrom = livePaletteRef.current.background.clone()
+    levelRef.current = L
+    startPaletteLerpTo(next, null, LEVELS_REDIM_S, true)
+    audioRef.current.setMasterLevel(0, LEVELS_REDIM_S)
+    levelLater(() => {
+      audioGroupIndexRef.current += 1
+      audioRef.current.setCycle(audioGroupIndexRef.current, 0)
+    }, LEVELS_REDIM_S * 1000)
+    startLevel(0)
+  }, [clearLevelTimers, levelLater, startLevel, startPaletteLerpTo])
+  restartLevelsRef.current = restartLevels
+
   // Each frame while Levels runs: Wake's breath detection and bloom, its
   // first-breath words, and the in-world cue (levelHint).
   useEffect(() => {
     if (mode !== 'levels') return
     const dim = new THREE.Color(WAKE_DIM_BG)
-    const full = new THREE.Color(PALETTES.teal.background)
+    const full = new THREE.Color()
     let raf = 0
     const tick = () => {
       raf = requestAnimationFrame(tick)
@@ -1450,6 +1505,12 @@ export default function App() {
       if (beta !== null && (L.lastBeta === null || Math.abs(beta - L.lastBeta) > TILT_MOVE_DEG)) {
         L.lastBeta = beta
         lastMoveTime.current = Date.now()
+      }
+      // A new round: the world dims first; Wake listens once it's dark.
+      const redimming = L.id === 'wake' && L.bloomFrom && now < L.redimAt + LEVELS_REDIM_S * 1000
+      if (redimming) {
+        const t = THREE.MathUtils.smoothstep((now - L.redimAt) / (LEVELS_REDIM_S * 1000), 0, 1)
+        livePaletteRef.current.background.lerpColors(L.bloomFrom, dim, t)
       }
       if (L.id === 'wake' && !L.done && L.settle !== 'off') {
         // Tilt starting up (as a phone is naturally held): first an Exhale
@@ -1486,7 +1547,9 @@ export default function App() {
         }
       }
       if (L.id === 'wake') {
-        if (!L.done && L.settle === 'on') {
+        if (redimming) {
+          // (dimming down for the new round)
+        } else if (!L.done && L.settle === 'on') {
           // (the Exhale step above: no strokes, progress or sound yet)
         } else if (!L.done) {
           // Tilt detects on the raw angle, so a range outside the fixed one still wakes.
@@ -1556,7 +1619,10 @@ export default function App() {
         } else {
           L.p = Math.max(L.p, Math.min(1, WAKE_PROGRESS_CAP + (1 - WAKE_PROGRESS_CAP) * (now - L.doneAt) / (WAKE_BLOOM_S * 1000)))
         }
-        if (!paletteLerpRef.current) livePaletteRef.current.background.lerpColors(dim, full, L.p)
+        if (!redimming && (!paletteLerpRef.current || paletteLerpRef.current.skipBackground)) {
+          full.set(BREATH_CYCLE_PALETTES[L.paletteIndex].background)
+          livePaletteRef.current.background.lerpColors(dim, full, L.p)
+        }
       }
       // The breath's turnarounds (deadband), until Sync's pace starts.
       const nowS = now / 1000
@@ -1705,9 +1771,17 @@ export default function App() {
     // Levels' Count: complete as its last cycle's pieces fall. The next dot (Sync) lights once the fall has played;
     // the count carries on.
     const L = levelRef.current
-    if (L.id === 'count') {
-      if (type === 'cycleDone' && cycle === COUNT_CYCLES - 1) {
-        levelLater(() => startLevel(2), COUNT_NEXT_MS)
+    if (L.id === 'count' || L.id === 'sync') {
+      if (type === 'cycleDone' && !L.levelDone) {
+        L.cycles++
+        if (L.id === 'count' && L.cycles >= COUNT_CYCLES) {
+          L.levelDone = true
+          levelLater(() => startLevel(2), COUNT_NEXT_MS)
+        } else if (L.id === 'sync' && L.cycles >= SYNC_CYCLES) {
+          // Sync done: once its last cycle has fallen, back to Breathe.
+          L.levelDone = true
+          levelLater(() => restartLevelsRef.current?.(), SYNC_NEXT_MS)
+        }
       }
       return
     }
@@ -2712,8 +2786,9 @@ export default function App() {
           // In the gap between the slider tracks, in the sliders' own layer offset.
           <LevelHint kind={breathControl} dir={levelHint} opacity={levelHintOpacity} bottom={HINT_GAP_BOTTOM + sliderShiftUp} />
         )}
-        {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} name={LEVELS[levelIndex]?.name}
-          nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12} />}
+        {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} names={LEVELS.map((l) => l.name)}
+          nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12}
+          wordTop={`calc(44% + ${24 - (TUTORIAL_TEXT_LIFT_PX - LEVEL_WORD_DROP_PX)}px)`} />}
         {micCheckKey > 0 && <MicCheck statusRef={micCheckStatusRef} onSkip={finishMicCheck}
           onBell={(kind) => audioRef.current.testBell(BELL_INHALE_EXHALE, kind === 'inhale' ? BELL_INHALE_GAIN : 1)}
           onBellStop={() => audioRef.current.stopBell()} minimal={mode === 'levels'} />}
@@ -2723,6 +2798,7 @@ export default function App() {
             : TEXT_SIZE_TUTORIAL}
           liftPx={tutorialAtTop ? 0
             : (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale || tutorialText === TEXTS.boxHold) ? TEXT_SIZE_CAPTION * 1.2   // captions: 1 line up
+            : mode === 'levels' ? TUTORIAL_TEXT_LIFT_PX - LEVEL_WORD_DROP_PX
             : TUTORIAL_TEXT_LIFT_PX}
           subText={mode === 'box' && shapeOption !== 'h' && (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale) ? TEXTS.boxHold
             : usesScreens(mode) ? tutorialSub : null}

@@ -123,36 +123,54 @@ export function LevelHint({ kind, dir, opacity = 1, bottom }) {
   )
 }
 
-// count: number of levels; index: current (0-based, -1 = none). nameVisible
-// fades the name in and out.
-export function LevelBadge({ count, index, name, nameVisible, top }) {
+// count: number of levels; index: current (0-based, -1 = none); names: each
+// level's name. nameVisible fades the big name in and out. top: px of the dot
+// row. wordTop: CSS top of the Inhale / Exhale line's center (the big name
+// sits one line above it, in front of the Morph).
+const DOT_COL_PX = 72        // each dot's column (dot centers this far apart)
+const DOT_LABEL_SIZE = 13    // = the Home / Restart buttons' text
+const NAME_LINE_PX = NAME_SIZE * 1.2
+export function LevelBadge({ count, index, names, nameVisible, top, wordTop }) {
   if (index < 0) return null
   return (
-    <div style={{
-      position: 'absolute', top, left: '50%', transform: 'translateX(-50%)',
-      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
-      pointerEvents: 'none', fontFamily: 'sans-serif',
-    }}>
-      <div style={{ display: 'flex', gap: 8 }}>
+    <>
+      <div style={{
+        position: 'absolute', top, left: '50%', transform: 'translateX(-50%)',
+        display: 'flex', pointerEvents: 'none', fontFamily: 'sans-serif',
+      }}>
         {Array.from({ length: count }, (_, i) => (
-          <div key={i} style={{
-            width: 7, height: 7, borderRadius: '50%',
-            background: i <= index ? PRIMARY : 'transparent',
-            border: `1px solid ${PRIMARY}`,
-            opacity: i === index ? 1 : i < index ? 0.6 : 0.35,
-            boxShadow: i === index ? `0 0 8px ${GLOW}` : 'none',
-            transition: 'all 1.5s ease',
-          }} />
+          <div key={i} style={{ width: DOT_COL_PX, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+            <div style={{
+              width: 7, height: 7, borderRadius: '50%',
+              background: i <= index ? PRIMARY : 'transparent',
+              border: `1px solid ${PRIMARY}`,
+              opacity: i === index ? 1 : i < index ? 0.6 : 0.35,
+              boxShadow: i === index ? `0 0 8px ${GLOW}` : 'none',
+              transition: 'all 1.5s ease',
+            }} />
+            {/* The current level's name stays under its dot until the next level's fades in. */}
+            <div style={{
+              color: 'var(--live-text-color, rgba(255,255,255,0.7))', fontSize: DOT_LABEL_SIZE,
+              letterSpacing: '0.03em', whiteSpace: 'nowrap',
+              opacity: i === index ? 1 : 0, transition: 'opacity 1.5s ease',
+            }}>
+              {names[i]}
+            </div>
+          </div>
         ))}
       </div>
-      {/* The same look as the Inhale / Exhale words (TutorialText). */}
+      {/* The big name: the Inhale / Exhale words' size and look, in the
+          primary (the Start button's text color), directly above them. */}
       <div style={{
-        color: 'var(--live-text-color, rgba(255,255,255,0.9))', fontSize: NAME_SIZE,
+        position: 'absolute', top: wordTop, left: 0, right: 0,
+        transform: `translateY(calc(-50% - ${NAME_LINE_PX}px))`,
+        textAlign: 'center', pointerEvents: 'none', zIndex: 100, fontFamily: 'sans-serif',
+        color: PRIMARY, fontSize: NAME_SIZE,
         fontWeight: 700, lineHeight: 1.2, textShadow: OUTLINE_SHADOW,
         opacity: nameVisible ? 1 : 0, transition: 'opacity 1.5s ease',
       }}>
-        {name}
+        {names[index]}
       </div>
-    </div>
+    </>
   )
 }
