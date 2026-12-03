@@ -60,7 +60,7 @@ import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
   TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
-  PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_COLOR_SMOOTH_S,
+  PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
   SYNC_WORD_BREATHS, SYNC_WORD_FADE_MS, SYNC_WORD_SHOW_FRAC,
 } from './levels'
 
@@ -1353,6 +1353,7 @@ export default function App() {
     // the paced breath's phase.
     pace: { dir: 0, extreme: null },
     paceStarted: false, phase: null, phaseT: 0, pacedBreaths: 0, lastT: 0,
+    beat: 0,   // Sync: pace phase changes (bells) so far; the slider comet starts a run on each
     // The control cue's schedule (see CUE_* in levels.js): its own inhale-start
     // tracker, the intro (full through Count's first breaths), its opacity, and
     // a reminder's breaths held at full.
@@ -1366,6 +1367,7 @@ export default function App() {
   const levelHintRef = useRef(null)
   const [levelHintOpacity, setLevelHintOpacity] = useState(1)   // the cue's schedule step (1, 0.75, ... 0)
   const levelHintOpacityRef = useRef(1)
+  const [levelHintBeat, setLevelHintBeat] = useState(null)   // Sync: the bell count (comet runs on each), else null
   const levelControlRef = useRef(null)   // the live control (null = sliders)
   const syncRef = useRef(0)              // Sync: 0-1 how in step the breath is with the pace
   const syncDesatRef = useRef(0)         // Sync: 0-1 how drained of color the scene is (out of step)
@@ -1554,6 +1556,8 @@ export default function App() {
           L.phase = ph
           L.phaseT = nowS
           if (ph === 'inhale') L.pacedBreaths++
+          L.beat++
+          setLevelHintBeat(L.beat)
           // The first paced breaths: the word fades in with its bell.
           if (L.pacedBreaths <= SYNC_WORD_BREATHS) {
             const text = ph === 'inhale' ? LEVEL_WORDS.inhale : LEVEL_WORDS.exhale
@@ -1571,18 +1575,29 @@ export default function App() {
             }, dur * SYNC_WORD_SHOW_FRAC * 1000)
           }
         }
-        // How in step the breath is right now: the pace's eased position vs the breath.
-        const dur = Math.max(0.05, ph === 'inhale' ? inhaleDuration : exhaleDuration)
-        const e = THREE.MathUtils.smoothstep((nowS - L.phaseT) / dur, 0, 1)
-        const target = ph === 'inhale' ? e : 1 - e
-        const inst = Math.min(1, Math.max(0, 1 - Math.abs(b - target) / SYNC_TOLERANCE))
+        // How in step the breath is right now: the closest the breath is to
+        // the pace's eased position anywhere within +/- SYNC_TIME_SLOP_S of
+        // now (early or late is fine), with SYNC_VALUE_SLOP counting as exact.
+        const durOf = (p) => Math.max(0.05, p === 'inhale' ? inhaleDuration : exhaleDuration)
+        const flip = (p) => (p === 'inhale' ? 'exhale' : 'inhale')
+        let err = Infinity
+        for (let i = 0; i < SYNC_TIME_SAMPLES; i++) {
+          let s = nowS - L.phaseT + SYNC_TIME_SLOP_S * (2 * i / (SYNC_TIME_SAMPLES - 1) - 1)
+          let p = ph
+          while (s < 0) { p = flip(p); s += durOf(p) }
+          while (s > durOf(p)) { s -= durOf(p); p = flip(p) }
+          const e = THREE.MathUtils.smoothstep(s / durOf(p), 0, 1)
+          err = Math.min(err, Math.abs(b - (p === 'inhale' ? e : 1 - e)))
+        }
+        const inst = Math.min(1, Math.max(0, 1 - Math.max(0, err - SYNC_VALUE_SLOP) / SYNC_TOLERANCE))
         syncRef.current += (inst - syncRef.current) * (1 - Math.exp(-dt / SYNC_SMOOTH_S))
       } else {
         syncRef.current = 0
       }
       // Out of step, the scene drains of color; in step it comes back.
       const desatTarget = L.paceStarted ? 1 - syncRef.current : 0
-      syncDesatRef.current += (desatTarget - syncDesatRef.current) * (1 - Math.exp(-dt / SYNC_COLOR_SMOOTH_S))
+      const desatTau = desatTarget > syncDesatRef.current ? SYNC_DRAIN_S : SYNC_RECOVER_S
+      syncDesatRef.current += (desatTarget - syncDesatRef.current) * (1 - Math.exp(-dt / desatTau))
 
       // The cue (see CUE_* in levels.js): nonstop through Wake and Count's
       // first breaths, then a step fainter each breath; still too long brings
@@ -2197,6 +2212,7 @@ export default function App() {
     setLevelNameVisible(false)
     levelHintRef.current = null
     setLevelHint(null)
+    setLevelHintBeat(null)
     setContinueVisible(false)
     setTutorialArt('morph')
     setTutorialPaced(false)
@@ -2377,6 +2393,7 @@ export default function App() {
     levelRef.current = newLevelState()
     setLevelIndex(-1)
     setLevelHint(null)
+    setLevelHintBeat(null)
     levelHintRef.current = null
     setContinueVisible(false)
     introActiveRef.current = false
@@ -2622,7 +2639,7 @@ export default function App() {
         }}>
           {isDiagonal
             ? <SlidersDiagonal key={sliderResetKey} onLeft={setLeft} onRight={setRight} leftRawRef={leftRawRef} rightRawRef={rightRawRef} shiftUp={sliderShiftUp} disabledRef={slidersDisabledRef} drivenValue={drivenBreath} labelsOnly={shapeOption === 'j' && breathControl === 'blow'}
-                hint={mode === 'levels' && breathControl !== 'touch' && breathControl !== 'tilt' ? levelHint : null} hintOpacity={levelHintOpacity} />
+                hint={mode === 'levels' && breathControl !== 'touch' && breathControl !== 'tilt' ? levelHint : null} hintOpacity={levelHintOpacity} hintBeat={mode === 'levels' ? levelHintBeat : null} />
             : <Sliders key={sliderResetKey} onLeft={setLeft} onRight={setRight} leftRawRef={leftRawRef} rightRawRef={rightRawRef} shiftUp={sliderShiftUp} disabledRef={slidersDisabledRef} />}
         </div>
         <div style={{ position: 'absolute', top: MODE_CAPTION_TOP, left: '50%', transform: 'translateX(-50%)' }}>

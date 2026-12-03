@@ -36,10 +36,17 @@ export const COUNT_NEXT_MS = 4000      // last cycle's fall starts -> the next l
 export const PACE_DEADBAND = 0.08
 export const SYNC_INHALE_S = 6
 export const SYNC_EXHALE_S = 6
-export const SYNC_TOLERANCE = 0.35     // |breath - pace| at which the moment's sync reaches 0 (1 = exact)
-export const SYNC_SMOOTH_S = 0.6       // syncRef follows the moment's sync with this time constant
+// In step = the breath is near where the pace is, or was / will be within
+// SYNC_TIME_SLOP_S (early or late is fine). Within SYNC_VALUE_SLOP counts as
+// exact; past it, sync falls to 0 over SYNC_TOLERANCE more.
+export const SYNC_TIME_SLOP_S = 1.5
+export const SYNC_TIME_SAMPLES = 7     // pace positions sampled across that window
+export const SYNC_VALUE_SLOP = 0.15
+export const SYNC_TOLERANCE = 0.5
+export const SYNC_SMOOTH_S = 1         // syncRef follows the moment's sync with this time constant
 export const SYNC_DESAT_MAX = 0.8      // out of step: the scene this much desaturated (0-1)
-export const SYNC_COLOR_SMOOTH_S = 1   // the desaturation eases with this time constant
+export const SYNC_DRAIN_S = 5          // out of step: the color drains with this time constant (slow to decide)
+export const SYNC_RECOVER_S = 1.5      // back in step: the color returns with this one (quick to forgive)
 export const SYNC_WORD_BREATHS = 2     // "Inhale" / "Exhale" with the bells for this many paced breaths
 export const SYNC_WORD_FADE_MS = 800
 export const SYNC_WORD_SHOW_FRAC = 0.7 // each word fades out at this fraction of its phase

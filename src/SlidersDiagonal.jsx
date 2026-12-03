@@ -132,7 +132,24 @@ function Comet({ k, pathD, hintDir }) {
   )
 }
 
-function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hintOpacity }) {
+// Sync (hintBeat set): one run per bell, keyed by the beat so it starts at
+// the strike, in the pace's direction; it plays once and waits faded out.
+function BeatComet({ pathD, dir }) {
+  if (!dir) return null
+  const anim = `slider-comet-move-${dir} ${COMET_TRAVEL_S}s linear 0s 1 both, slider-comet-fade ${COMET_TRAVEL_S}s linear 0s 1 both`
+  const common = {
+    d: pathD, pathLength: 100, strokeWidth: TRACK_THICKNESS * 0.5,
+    strokeLinecap: 'round', fill: 'none',
+  }
+  return (
+    <g>
+      <path {...common} style={{ stroke: 'var(--live-bg-color, #05050d)', animation: anim }} />
+      <path {...common} style={{ stroke: livePrimary(COMET_PRIMARY_ALPHA), animation: anim }} />
+    </g>
+  )
+}
+
+function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hintOpacity, hintBeat }) {
   const isLeft = side === 'left'
   const w = CURVE_BOX_W, h = CURVE_BOX_H
 
@@ -197,7 +214,9 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
                 strokeLinecap="round" fill="none"
                 strokeDasharray={`${dashLength} ${totalLength}`} strokeDashoffset={0} />
           <g style={{ opacity: hintOpacity, transition: `opacity ${HINT_FADE_S}s ease-in-out` }}>
-            {Array.from({ length: COMET_COUNT }, (_, k) => <Comet key={k} k={k} pathD={pathD} hintDir={hintDir} />)}
+            {hintBeat != null
+              ? <BeatComet key={`beat-${hintBeat}`} pathD={pathD} dir={hintDir} />
+              : Array.from({ length: COMET_COUNT }, (_, k) => <Comet key={k} k={k} pathD={pathD} hintDir={hintDir} />)}
           </g>
         </svg>
         <div style={{
@@ -220,7 +239,7 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
 // labelsOnly (Space Ship on the mic): hide the tracks and thumbs; one
 // "inhale" over "exhale" stacked between Home and Restart.
 // hint ('up' | 'down' | null): Levels' in-world cue, see DiagonalTrack.
-export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawRef, shiftUp = 0, disabledRef = null, drivenValue = null, labelsOnly = false, hint = null, hintOpacity = 1 }) {
+export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawRef, shiftUp = 0, disabledRef = null, drivenValue = null, labelsOnly = false, hint = null, hintOpacity = 1, hintBeat = null }) {
   const driven = drivenValue !== null
   const drivenRef = useRef(driven)
   drivenRef.current = driven
@@ -240,8 +259,8 @@ export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawR
   return (
     <div style={{ position: 'absolute', inset: 0, transform: `translateY(-${shiftUp}px)` }}>
       <style>{cometCss}</style>
-      <DiagonalTrack sliderRef={leftRef} value={leftVal} side="left" labelsOnly={labelsOnly} hint={hint} hintOpacity={hintOpacity} />
-      <DiagonalTrack sliderRef={rightRef} value={rightVal} side="right" labelsOnly={labelsOnly} hint={hint} hintOpacity={hintOpacity} />
+      <DiagonalTrack sliderRef={leftRef} value={leftVal} side="left" labelsOnly={labelsOnly} hint={hint} hintOpacity={hintOpacity} hintBeat={hintBeat} />
+      <DiagonalTrack sliderRef={rightRef} value={rightVal} side="right" labelsOnly={labelsOnly} hint={hint} hintOpacity={hintOpacity} hintBeat={hintBeat} />
       {labelsOnly ? (
         <>
           <span style={{ ...inhaleLabelLook, bottom: STACK_INHALE_BOTTOM - shiftUp, left: '50%', transform: 'translateX(-50%)' }}>
