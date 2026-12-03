@@ -165,7 +165,7 @@ const onButton = (e) => !!(e.target && e.target.closest && e.target.closest('but
 // Mic check: a new non-zero calibrateKey starts one (0 = none); calStatusRef
 // gets { step, blows, needed, hint, level } each frame for the overlay, and
 // onCalibrated() is called when it's done.
-export function useBreathControl({ control, disabledRef, resetKey, onValue, onTiltFail, onMicFail, getQuietRate, blowRef, blowDetailRef, allSensors = false, readoutRef, calibrateKey = 0, calStatusRef, onCalibrated, blowNeedsFlat = false }) {
+export function useBreathControl({ control, disabledRef, resetKey, onValue, onTiltFail, onMicFail, getQuietRate, blowRef, blowDetailRef, allSensors = false, readoutRef, calibrateKey = 0, calStatusRef, onCalibrated, blowNeedsFlat = false, seedTilt = false }) {
   const [shown, setShown] = useState(null)
   const onValueRef = useRef(onValue)
   onValueRef.current = onValue
@@ -183,12 +183,18 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
   const blowNeedsFlatRef = useRef(blowNeedsFlat)
   blowNeedsFlatRef.current = blowNeedsFlat
   const vRef = useRef(0)
+  // Levels: on Tilt the value starts where the phone is (the first reading
+  // after a reset sets it directly) instead of easing up from Exhale.
+  const seedTiltRef = useRef(seedTilt)
+  seedTiltRef.current = seedTilt
+  const seedPendingRef = useRef(true)
 
-  useEffect(() => { vRef.current = 0 }, [resetKey])
+  useEffect(() => { vRef.current = 0; seedPendingRef.current = true }, [resetKey])
 
   useEffect(() => {
     if (!control) { setShown(null); return }
     vRef.current = 0
+    seedPendingRef.current = true
     let lastSent = -1
     const disabled = () => !!disabledRef?.current
     const useMic = control === 'blow' || allSensors
@@ -485,6 +491,8 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
         const step = TOUCH_RATE_PER_S * dt
         v = v < target ? Math.min(target, v + step) : Math.max(target, v - step)
       } else if (control === 'tilt' && tiltTarget !== null) {
+        if (seedPendingRef.current && seedTiltRef.current) v = tiltTarget
+        seedPendingRef.current = false
         v += (tiltTarget - v) * (1 - Math.exp(-dt / TILT_SMOOTH_S))
         if (Math.abs(tiltTarget - v) < 0.0005) v = tiltTarget
       } else if (control === 'blow') {

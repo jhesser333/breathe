@@ -23,6 +23,11 @@ export const WAKE_NEXT_MS = 3000       // done -> next level starts this long af
 // range used is pulled in by TILT_MARGIN of its span at each end.
 export const TILT_MARGIN = 0.1
 export const TILT_MIN_SPAN_DEG = 15    // smaller learned spans are ignored (keeps the old range)
+// Tilt starting up (breath >= TILT_SETTLE_ABOVE at the first reading): an
+// Exhale step first, nothing counted. It ends at CUE_FLIP_LOW, or once the
+// phone has tilted down WAKE_TILT_STROKE_DEG and turns back up this far.
+export const TILT_SETTLE_ABOVE = 0.5
+export const SETTLE_TURN_DEG = 3
 
 // Count
 export const COUNT_CYCLES = 2          // 5-breath cycles to complete the level (10 breaths)

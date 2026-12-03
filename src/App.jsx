@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS,
   PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
   SYNC_WORD_BREATHS, SYNC_WORD_FADE_MS, SYNC_WORD_SHOW_FRAC,
 } from './levels'
@@ -1358,6 +1358,9 @@ export default function App() {
     // tracker, the intro (full through Count's first breaths), its opacity, and
     // a reminder's breaths held at full.
     cue: { dir: -1, extreme: null, intro: true, countBreaths: 0, opacity: 1, hold: 0 },
+    // Tilt: the Exhale-first step when the phone starts up (null = not yet
+    // decided, 'on', 'off'), with its highest and lowest raw tilt.
+    settle: null, settleMax: -Infinity, settleMin: Infinity,
   })
   const levelRef = useRef(newLevelState())
   const levelTimersRef = useRef([])
@@ -1448,8 +1451,44 @@ export default function App() {
         L.lastBeta = beta
         lastMoveTime.current = Date.now()
       }
+      if (L.id === 'wake' && !L.done && L.settle !== 'off') {
+        // Tilt starting up (as a phone is naturally held): first an Exhale
+        // step in the dim world, nothing counted, then Wake as usual.
+        if (control !== 'tilt') L.settle = 'off'
+        else if (L.settle === null && beta !== null) L.settle = b >= TILT_SETTLE_ABOVE ? 'on' : 'off'
+        if (L.settle === 'on' && beta !== null) {
+          L.settleMax = Math.max(L.settleMax, beta)
+          L.settleMin = Math.min(L.settleMin, beta)
+          if (b <= CUE_FLIP_LOW || (L.settleMax - L.settleMin >= WAKE_TILT_STROKE_DEG && beta - L.settleMin >= SETTLE_TURN_DEG)) {
+            // Done: Wake's first breath starts from the lowest point, and "Inhale" takes over.
+            L.settle = 'off'
+            L.stroke = 'low'
+            L.low = L.settleMin * (WAKE_STROKE / WAKE_TILT_STROKE_DEG)
+            if (L.word === 'exhale') L.word = 'next'
+            L.cueBreath = L.breaths
+            L.hintDir = 'up'
+            L.betaMin = beta
+            L.betaMax = beta
+          } else {
+            let word = 'exhale'
+            if (L.word !== 'exhale') L.wordAt = now
+            const op = Math.min(b, (now - L.wordAt) / DIAG_FADE_IN_MS)
+            if (word !== L.word) {
+              L.word = word
+              currentMainTextRef.current = LEVEL_WORDS.exhale
+              setTutorialText(LEVEL_WORDS.exhale)
+              setTutorialVisible(true)
+              tutorialVisibleRef.current = true
+              L.wordOpacity = -1
+            }
+            if (Math.abs(op - L.wordOpacity) > 0.01) { L.wordOpacity = op; setTutorialOpacity(op) }
+          }
+        }
+      }
       if (L.id === 'wake') {
-        if (!L.done) {
+        if (!L.done && L.settle === 'on') {
+          // (the Exhale step above: no strokes, progress or sound yet)
+        } else if (!L.done) {
           // Tilt detects on the raw angle, so a range outside the fixed one still wakes.
           const sig = beta !== null ? beta * (WAKE_STROKE / WAKE_TILT_STROKE_DEG) : b
           if (beta !== null) { L.betaMin = Math.min(L.betaMin, beta); L.betaMax = Math.max(L.betaMax, beta) }
@@ -1631,7 +1670,8 @@ export default function App() {
         // Hysteresis, so it doesn't flip back and forth around the middle.
         const lastDir = L.hintDir || 'up'
         // Once the pace runs (Sync), it points the pace's way instead.
-        L.hintDir = L.paceStarted ? (L.phase === 'inhale' ? 'up' : 'down')
+        L.hintDir = L.settle === 'on' ? 'down'
+          : L.paceStarted ? (L.phase === 'inhale' ? 'up' : 'down')
           : lastDir === 'down' ? (b < CUE_FLIP_LOW ? 'up' : 'down') : (b > CUE_FLIP_HIGH ? 'down' : 'up')
         hint = L.hintDir
       }
@@ -2109,6 +2149,7 @@ export default function App() {
     control: mode ? breathControl : null,
     disabledRef: slidersDisabledRef,
     resetKey: sliderResetKey,
+    seedTilt: mode === 'levels',
     onValue: (v) => {
       leftRawRef.current = v
       rightRawRef.current = 1 - v
