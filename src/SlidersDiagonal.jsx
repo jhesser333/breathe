@@ -58,27 +58,45 @@ const holdStyle = (key) => ({
   textShadow: 'var(--hold-label-glow, none)',
 })
 
-// Levels hint (hint 'up' / 'down'): a train of comets runs along both tracks
-// toward the end to move to. Each comet takes the 6 s target pace (Sync's)
-// from end to end, eased, so they bunch near the ends and spread mid-track;
-// they follow one another COMET_STAGGER_S apart. pathLength 100 normalizes
-// the dash. Each comet is opaque and mid-value (between the empty and the
-// filled track): light over the empty part, dark over the fill.
-const COMET_LEN = 18
+// Levels hint (hint 'up' / 'down'): a comet runs along both tracks toward the
+// end to move to, run after run. Its head takes the 6 s target pace (Sync's)
+// from end to end, eased; its tail trails the head by COMET_TRAIL_S, so it's a
+// dot at the slow start, stretches long mid-track and squeezes into the end
+// (a speed stretch). pathLength 100 normalizes the dash. It's opaque and
+// mid-value (between the empty and the filled track): light over the empty
+// part, dark over the fill.
+const COMET_TRAIL_S = 1.5     // the tail is where the head was this long ago
+const COMET_SAMPLES = 60      // keyframes per run (the easing is baked in)
 const COMET_TRAVEL_S = 6      // one run, end to end (the 6-6 target pace)
 const COMET_COUNT = 1         // per track: one comet, run after run (a train of 5-8 was tried)
 const COMET_STAGGER_S = COMET_TRAVEL_S / COMET_COUNT
 const COMET_FADE_IN_S = 0.5   // fades in over the start of each run...
 const COMET_FADE_S = 0.5      // ...and out over its end, instead of popping on or off
 const COMET_PRIMARY_ALPHA = 0.42   // over the background: between empty (0.25) and filled (~0.59)
-// One move per direction (eased), plus a separate linear fade so its keyframe
-// doesn't split the move's easing. Opacity is stroke-opacity, leaving the
-// element's opacity to the cue schedule.
-const cometMove = (name, from, to) => `@keyframes ${name} {
-  0% { stroke-dashoffset: ${from}; }
-  100% { stroke-dashoffset: ${to}; }
-}`
-const cometCss = cometMove('slider-comet-move-up', COMET_LEN, -100) + cometMove('slider-comet-move-down', -100, COMET_LEN) + `
+// CSS ease-in-out, cubic-bezier(.42, 0, .58, 1): x(t) solved by bisection.
+function easeInOut(x) {
+  const bz = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t
+  let lo = 0, hi = 1
+  for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (bz(m, 0.42, 0.58) < x) lo = m; else hi = m }
+  return bz((lo + hi) / 2, 0, 1)
+}
+// One move per direction (head and tail sampled, played linear), plus a
+// separate linear fade. Opacity is stroke-opacity, leaving the element's
+// opacity to the cue schedule.
+function cometMove(name, down) {
+  let k = `@keyframes ${name} {
+`
+  for (let i = 0; i <= COMET_SAMPLES; i++) {
+    const t = (i / COMET_SAMPLES) * COMET_TRAVEL_S
+    const head = 100 * easeInOut(t / COMET_TRAVEL_S)
+    const tail = 100 * easeInOut(Math.max(0, t - COMET_TRAIL_S) / COMET_TRAVEL_S)
+    const start = down ? 100 - head : tail
+    k += `  ${(100 * i / COMET_SAMPLES).toFixed(2)}% { stroke-dasharray: ${(head - tail).toFixed(2)} 300; stroke-dashoffset: ${(-start).toFixed(2)}; }
+`
+  }
+  return k + '}\n'
+}
+const cometCss = cometMove('slider-comet-move-up', false) + cometMove('slider-comet-move-down', true) + `
 @keyframes slider-comet-fade {
   0% { stroke-opacity: 0; }
   ${(100 * COMET_FADE_IN_S / COMET_TRAVEL_S).toFixed(2)}% { stroke-opacity: 1; }
@@ -100,11 +118,11 @@ function Comet({ k, pathD, hintDir }) {
     prevRef.current = hint
   }
   const anim = hint
-    ? `slider-comet-move-${hint} ${COMET_TRAVEL_S}s ease-in-out ${delayRef.current}s infinite backwards, slider-comet-fade ${COMET_TRAVEL_S}s linear ${delayRef.current}s infinite backwards`
+    ? `slider-comet-move-${hint} ${COMET_TRAVEL_S}s linear ${delayRef.current}s infinite backwards, slider-comet-fade ${COMET_TRAVEL_S}s linear ${delayRef.current}s infinite backwards`
     : 'none'
   const common = {
     d: pathD, pathLength: 100, strokeWidth: TRACK_THICKNESS * 0.5,
-    strokeLinecap: 'round', fill: 'none', strokeDasharray: `${COMET_LEN} 200`,
+    strokeLinecap: 'round', fill: 'none',
   }
   return (
     <g style={{ opacity: hint ? 1 : 0 }}>
