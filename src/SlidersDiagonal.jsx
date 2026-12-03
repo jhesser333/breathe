@@ -66,9 +66,10 @@ const holdStyle = (key) => ({
 // filled track): light over the empty part, dark over the fill.
 const COMET_LEN = 18
 const COMET_TRAVEL_S = 6      // one run, end to end (the 6-6 target pace)
-const COMET_COUNT = 8         // per track
-const COMET_STAGGER_S = COMET_TRAVEL_S / COMET_COUNT   // 0.75 s: ~6% gap mid-track
-const COMET_FADE_S = 0.5      // fades out over the end of each run, instead of popping off
+const COMET_COUNT = 5         // per track (8 merged into streaks: the round caps ate the gaps)
+const COMET_STAGGER_S = COMET_TRAVEL_S / COMET_COUNT   // 1.2 s: a small clear gap mid-track, past the caps
+const COMET_FADE_IN_S = 0.5   // fades in over the start of each run...
+const COMET_FADE_S = 0.5      // ...and out over its end, instead of popping on or off
 const COMET_PRIMARY_ALPHA = 0.42   // over the background: between empty (0.25) and filled (~0.59)
 // One move per direction (eased), plus a separate linear fade so its keyframe
 // doesn't split the move's easing. Opacity is stroke-opacity, leaving the
@@ -79,7 +80,8 @@ const cometMove = (name, from, to) => `@keyframes ${name} {
 }`
 const cometCss = cometMove('slider-comet-move-up', COMET_LEN, -100) + cometMove('slider-comet-move-down', -100, COMET_LEN) + `
 @keyframes slider-comet-fade {
-  0% { stroke-opacity: 1; }
+  0% { stroke-opacity: 0; }
+  ${(100 * COMET_FADE_IN_S / COMET_TRAVEL_S).toFixed(2)}% { stroke-opacity: 1; }
   ${(100 * (COMET_TRAVEL_S - COMET_FADE_S) / COMET_TRAVEL_S).toFixed(2)}% { stroke-opacity: 1; }
   100% { stroke-opacity: 0; }
 }`
