@@ -123,7 +123,7 @@ const TUTORIAL_TEXT_LIFT_PX = 72       // 30 px tutorial text sits 2 lines (2 x 
 // name sits where it was, the words one line under it.
 const LEVEL_TEXT_SIZE = 45
 const LEVEL_WORD_LIFT_PX = 30          // the words' liftPx (TutorialText): 30 px above the default spot
-const LEVEL_WORD_DELAY_MS = 1000       // Breathe: the words fade in this long after the level name starts to
+const LEVEL_WORD_DELAY_MS = LEVEL_NAME_SHOW_MS   // Breathe: the first word fades in as the level name fades out
 const PRACTICE_AFTER_BREATHS = 2       // breaths after "Notice how..." before Part 2
 
 // Tutorial font sizes: mode explanation, paced captions (Inhale/Hold/Exhale), everything else.
@@ -1501,7 +1501,7 @@ export default function App() {
       audioRef.current.setCycle(audioGroupIndexRef.current, 0)
     }, LEVELS_REDIM_S * 1000)
     startLevel(0)
-    L.wordsAt = L.redimAt + LEVELS_REDIM_S * 1000
+    L.wordsAt = Math.max(L.wordsAt, L.redimAt + LEVELS_REDIM_S * 1000)
   }, [clearLevelTimers, levelLater, startLevel, startPaletteLerpTo, fadeLevelWord])
   restartLevelsRef.current = restartLevels
 
