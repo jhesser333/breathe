@@ -164,7 +164,7 @@ export function LevelHint({ kind, dir, opacity = 1, bottom, beat = null, beatS =
 // count: number of levels; index: current (0-based, -1 = none); names: each
 // level's name. nameVisible fades the big name in and out. top: px of the dot
 // row. wordTop: CSS top of the Inhale / Exhale line's center (the big name
-// sits one line above it, in front of the Morph).
+// sits two lines above it, an empty line between, in front of the Morph).
 const DOT_COL_PX = 72        // each dot's column (dot centers this far apart)
 const DOT_LABEL_SIZE = 13    // = the Home / Restart buttons' text
 export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nameSize = NAME_SIZE }) {
@@ -198,10 +198,10 @@ export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nam
         ))}
       </div>
       {/* The big name: the Inhale / Exhale words' size and look, in the
-          primary (the Start button's text color), directly above them. */}
+          primary (the Start button's text color), two lines above them (an empty line between). */}
       <div style={{
         position: 'absolute', top: wordTop, left: 0, right: 0,
-        transform: `translateY(calc(-50% - ${lineH}px))`,
+        transform: `translateY(calc(-50% - ${2 * lineH}px))`,
         textAlign: 'center', pointerEvents: 'none', zIndex: 100, fontFamily: 'sans-serif',
         color: PRIMARY, fontSize: nameSize,
         fontWeight: 700, lineHeight: 1.2, textShadow: OUTLINE_SHADOW,
