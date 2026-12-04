@@ -43,7 +43,7 @@ varying vec3 vFresnelDir;\n` + shader.fragmentShader
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         {
-          float fr = pow(1.0 - max(dot(normalize(vNormal), vFresnelDir), 0.0), fresnelPower);
+          float fr = pow(clamp(1.0 - dot(normalize(vNormal), vFresnelDir), 0.0, 1.0), fresnelPower);
           totalEmissiveRadiance *= (1.0 - fr * fresnelIntensity);
         }`
       )

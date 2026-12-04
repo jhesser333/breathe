@@ -392,9 +392,10 @@ const BREATH_FADE_RATE = BREATH_MAX_ALPHA / BREATH_FADE_IN_DURATION_S  // alpha/
 // with no failed state -- reversing early doesn't undo it. It flashes from
 // wherever it was (its dim ghost, see GHOST_*) up to
 // full opacity and APPEAR_FLASH_EMISSIVE x its glow over APPEAR_FLASH_UP_S,
-// then eases down to its activated look (max alpha, baseline glow) over
-// APPEAR_FLASH_DOWN_S. No pop to 0 first.
+// holds there for APPEAR_FLASH_HOLD_S, then eases down to its activated look
+// (max alpha, baseline glow) over APPEAR_FLASH_DOWN_S. No pop to 0 first.
 const APPEAR_FLASH_UP_S = 0.4
+const APPEAR_FLASH_HOLD_S = 0.5
 const APPEAR_FLASH_DOWN_S = 1.2
 const APPEAR_FLASH_EMISSIVE = 1   // 1 = the glow just ramps up to its activated level, no extra
 // A piece's spin eases up from still to its full rate over this long
@@ -707,7 +708,7 @@ float dissolveHash(vec3 p) {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         {
-          float fr = pow(1.0 - max(dot(normalize(vNormal), vFresnelDir), 0.0), fresnelPower);
+          float fr = pow(clamp(1.0 - dot(normalize(vNormal), vFresnelDir), 0.0, 1.0), fresnelPower);
           totalEmissiveRadiance *= (1.0 - fr * fresnelIntensity);
         }
         {
@@ -994,7 +995,8 @@ float dissolveHash(vec3 p) {
       if (start === null) return rest
       const t = now - start
       if (t < APPEAR_FLASH_UP_S) return THREE.MathUtils.lerp(from, peak, THREE.MathUtils.smoothstep(t / APPEAR_FLASH_UP_S, 0, 1))
-      return THREE.MathUtils.lerp(peak, rest, THREE.MathUtils.smoothstep((t - APPEAR_FLASH_UP_S) / APPEAR_FLASH_DOWN_S, 0, 1))
+      if (t < APPEAR_FLASH_UP_S + APPEAR_FLASH_HOLD_S) return peak
+      return THREE.MathUtils.lerp(peak, rest, THREE.MathUtils.smoothstep((t - APPEAR_FLASH_UP_S - APPEAR_FLASH_HOLD_S) / APPEAR_FLASH_DOWN_S, 0, 1))
     }
     const appearOpacity = (i) => appearValue(i, breathAppearFromRef.current[i].opacity, 1, maxAlphaFor(i))
     const appearEmissive = (i) => appearValue(i, breathAppearFromRef.current[i].emissive, emissiveMultFor(i) * APPEAR_FLASH_EMISSIVE, emissiveMultFor(i))

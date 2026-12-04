@@ -92,7 +92,7 @@ return fract((p.x + p.y) * p.z);
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
       {
-        float fr = pow(1.0 - max(dot(${flatShade ? 'normal' : 'normalize(vNormal)'}, vFresnelDir), 0.0), fresnelPower);
+        float fr = pow(clamp(1.0 - dot(${flatShade ? 'normal' : 'normalize(vNormal)'}, vFresnelDir), 0.0, 1.0), fresnelPower);
         totalEmissiveRadiance *= (1.0 - fr * fresnelIntensity);
       }`
     )
