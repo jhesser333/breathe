@@ -80,20 +80,25 @@ function easeInOut(x) {
 // One move per direction (head and tail sampled, played linear), plus a
 // separate linear fade. Opacity is stroke-opacity, leaving the element's
 // opacity to the cue schedule.
-function cometMove(name, down) {
+// sync: Sync's per-bell run, whose tail's lag swells and shrinks back to 0
+// (COMET_TRAIL_S x sin), so it's a dot at both ends and the next bell's run
+// carries straight on from where this one stopped.
+function cometMove(name, down, sync = false) {
   let k = `@keyframes ${name} {
 `
   for (let i = 0; i <= COMET_SAMPLES; i++) {
     const t = (i / COMET_SAMPLES) * COMET_TRAVEL_S
     const head = 100 * easeInOut(t / COMET_TRAVEL_S)
-    const tail = 100 * easeInOut(Math.max(0, t - COMET_TRAIL_S) / COMET_TRAVEL_S)
+    const lag = sync ? COMET_TRAIL_S * Math.sin(Math.PI * t / COMET_TRAVEL_S) : COMET_TRAIL_S
+    const tail = 100 * easeInOut(Math.max(0, t - lag) / COMET_TRAVEL_S)
     const start = down ? 100 - head : tail
     k += `  ${(100 * i / COMET_SAMPLES).toFixed(2)}% { stroke-dasharray: ${(head - tail).toFixed(2)} 300; stroke-dashoffset: ${(-start).toFixed(2)}; }
 `
   }
   return k + '}\n'
 }
-const cometCss = cometMove('slider-comet-move-up', false) + cometMove('slider-comet-move-down', true) + `
+const cometCss = cometMove('slider-comet-move-up', false) + cometMove('slider-comet-move-down', true)
+  + cometMove('slider-comet-sync-up', false, true) + cometMove('slider-comet-sync-down', true, true) + `
 @keyframes slider-comet-fade {
   0% { stroke-opacity: 0; }
   ${(100 * COMET_FADE_IN_S / COMET_TRAVEL_S).toFixed(2)}% { stroke-opacity: 1; }
@@ -122,10 +127,11 @@ function Comet({ pathD, dir }) {
 }
 
 // Sync (hintBeat set): one run per bell, keyed by the beat so it starts at
-// the strike, in the pace's direction; it plays once and waits faded out.
+// the strike, in the pace's direction; no fades, so it runs back and forth
+// nonstop in step with the pace (App holds the cue at full in Sync).
 function BeatComet({ pathD, dir }) {
   if (!dir) return null
-  const anim = `slider-comet-move-${dir} ${COMET_TRAVEL_S}s linear 0s 1 both, slider-comet-fade ${COMET_TRAVEL_S}s linear 0s 1 both`
+  const anim = `slider-comet-sync-${dir} ${COMET_TRAVEL_S}s linear 0s 1 both`
   const common = {
     d: pathD, pathLength: 100, strokeWidth: TRACK_THICKNESS * 0.5,
     strokeLinecap: 'round', fill: 'none',
