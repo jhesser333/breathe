@@ -1394,6 +1394,7 @@ export default function App() {
   const [levelHintOpacity, setLevelHintOpacity] = useState(1)   // the cue's schedule step (1, 0.75, ... 0)
   const levelHintOpacityRef = useRef(1)
   const [levelHintBeat, setLevelHintBeat] = useState(null)   // Sync: the bell count (comet runs on each), else null
+  const [levelHintBeatS, setLevelHintBeatS] = useState(6)   // Sync: that bell's phase length (s), for the Tilt cue's one tilt per bell
   // Levels' Inhale / Exhale words (LevelWords): each one's target opacity and transition.
   const WORDS_OFF = { inhale: { op: 0, s: 0, ease: 'linear' }, exhale: { op: 0, s: 0, ease: 'linear' } }
   const [levelWords, setLevelWords] = useState(WORDS_OFF)
@@ -1683,6 +1684,7 @@ export default function App() {
           L.phaseT = nowS
           if (ph === 'inhale') L.pacedBreaths++
           L.beat++
+          setLevelHintBeatS(ph === 'inhale' ? inhaleDuration : exhaleDuration)
           setLevelHintBeat(L.beat)
           // The first paced breaths: the word fades in with its bell.
           if (L.pacedBreaths <= SYNC_WORD_BREATHS) {
@@ -1740,6 +1742,9 @@ export default function App() {
           } else if (cue.hold > 0) cue.hold--
           else cue.opacity = Math.max(0, cue.opacity - CUE_FADE_STEP)
         }
+        // Tilt in Sync: once the pace runs, the phone tilts with every bell at
+        // full, nonstop (LevelHint's BeatPhone).
+        if (L.paceStarted && control === 'tilt') cue.opacity = 1
         // Reminder: still too long while it's below full.
         if (!cue.intro && cue.opacity < 1 && Date.now() - lastMoveTime.current >= CUE_REMIND_MS) {
           cue.opacity = 1
@@ -2798,7 +2803,7 @@ export default function App() {
         {shapeOption === 'i' && !micCheckKey && <InputTestReadout readoutRef={inputReadoutRef} />}
         {mode === 'levels' && (breathControl === 'touch' || breathControl === 'tilt') && (
           // In the gap between the slider tracks, in the sliders' own layer offset.
-          <LevelHint kind={breathControl} dir={levelHint} opacity={levelHintOpacity} bottom={HINT_GAP_BOTTOM + sliderShiftUp} />
+          <LevelHint kind={breathControl} dir={levelHint} opacity={levelHintOpacity} bottom={HINT_GAP_BOTTOM + sliderShiftUp} beat={levelHintBeat} beatS={levelHintBeatS} />
         )}
         {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} names={LEVELS.map((l) => l.name)}
           nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12}

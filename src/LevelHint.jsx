@@ -30,22 +30,30 @@ const css = `
   100% { transform: scale(0.6); opacity: 0; }
 }
 @keyframes level-tilt-up {
-  0% { transform: rotateX(70deg); opacity: 0; }
-  15% { transform: rotateX(70deg); opacity: 1; }
-  70% { transform: rotateX(0deg); opacity: 1; }
-  85% { transform: rotateX(0deg); opacity: 1; }
-  100% { transform: rotateX(0deg); opacity: 0; }
+  0% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
+  15% { transform: perspective(480px) rotateX(70deg); opacity: 1; }
+  70% { transform: perspective(480px) rotateX(0deg); opacity: 1; }
+  85% { transform: perspective(480px) rotateX(0deg); opacity: 1; }
+  100% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
 }
 @keyframes level-tilt-down {
-  0% { transform: rotateX(0deg); opacity: 0; }
-  15% { transform: rotateX(0deg); opacity: 1; }
-  70% { transform: rotateX(70deg); opacity: 1; }
-  85% { transform: rotateX(70deg); opacity: 1; }
-  100% { transform: rotateX(70deg); opacity: 0; }
+  0% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
+  15% { transform: perspective(480px) rotateX(0deg); opacity: 1; }
+  70% { transform: perspective(480px) rotateX(70deg); opacity: 1; }
+  85% { transform: perspective(480px) rotateX(70deg); opacity: 1; }
+  100% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
+}
+@keyframes level-tilt-sync-up {
+  0% { transform: perspective(480px) rotateX(70deg); }
+  100% { transform: perspective(480px) rotateX(0deg); }
+}
+@keyframes level-tilt-sync-down {
+  0% { transform: perspective(480px) rotateX(0deg); }
+  100% { transform: perspective(480px) rotateX(70deg); }
 }
 `
 const PRESS_S = 2
-const TILT_S = 3
+const TILT_S = 6   // one Breathe / Count loop (Sync: one tilt per bell, its phase's length)
 
 // kind: 'touch' | 'tilt'. dir: 'up' (inhale) | 'down' (exhale) | null = hidden.
 // opacity: the schedule's step (0-1). bottom: px from the screen's bottom to
@@ -67,21 +75,30 @@ function Ring({ which }) {
   )
 }
 
-function Phone({ which }) {
-  // A phone rocking from flat (foreshortened) up to facing you (inhale), or back down (exhale).
+// A phone rocking from flat (foreshortened) up to facing you (inhale), or back
+// down (exhale). The perspective is part of the transform itself (not the
+// parent's), so the reclined pose looks the same at both ends of every loop.
+function PhoneBody({ animation }) {
   return (
-    <div style={{ perspective: 480 }}>
-      <div style={{
-        width: PHONE_W, height: PHONE_H, borderRadius: 16,
-        border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 21px ${GLOW}`,
-        transformOrigin: '50% 100%',
-        animation: `level-tilt-${which} ${TILT_S}s ease-in-out infinite`,
-        position: 'relative', willChange: 'transform, opacity',
-      }}>
-        <div style={{ position: 'absolute', bottom: 10, left: '50%', width: 21, height: 4, marginLeft: -10.5, borderRadius: 2, background: PRIMARY }} />
-      </div>
+    <div style={{
+      width: PHONE_W, height: PHONE_H, borderRadius: 16,
+      border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 21px ${GLOW}`,
+      transformOrigin: '50% 100%', animation,
+      position: 'relative', willChange: 'transform, opacity',
+    }}>
+      <div style={{ position: 'absolute', bottom: 10, left: '50%', width: 21, height: 4, marginLeft: -10.5, borderRadius: 2, background: PRIMARY }} />
     </div>
   )
+}
+
+function Phone({ which }) {
+  return <PhoneBody animation={`level-tilt-${which} ${TILT_S}s ease-in-out infinite`} />
+}
+
+// Sync: one tilt per bell over its phase, no fades, so the phone rocks up and
+// down in step with the pace (keyed by the beat, like SlidersDiagonal's BeatComet).
+function BeatPhone({ which, seconds }) {
+  return <PhoneBody animation={`level-tilt-sync-${which} ${seconds}s ease-in-out 1 forwards`} />
 }
 
 // The direction shown, latched: it changes only at a loop's end.
@@ -96,7 +113,7 @@ export function useLoopLatch(dir) {
   return [shown, onLoopEnd]
 }
 
-export function LevelHint({ kind, dir, opacity = 1, bottom }) {
+export function LevelHint({ kind, dir, opacity = 1, bottom, beat = null, beatS = TILT_S }) {
   const [shown, onLoopEnd] = useLoopLatch(dir)
   // Back from fully faded out: the loop starts again from its beginning.
   const [run, setRun] = useState(0)
@@ -118,7 +135,9 @@ export function LevelHint({ kind, dir, opacity = 1, bottom }) {
       opacity, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
     }} onAnimationIteration={onLoopEnd}>
       <style>{css}</style>
-      {shown && <Glyph key={`${shown}-${run}`} which={shown} />}
+      {kind === 'tilt' && beat != null
+        ? (dir && <BeatPhone key={`beat-${beat}`} which={dir} seconds={beatS} />)
+        : shown && <Glyph key={`${shown}-${run}`} which={shown} />}
     </div>
   )
 }
