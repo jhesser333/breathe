@@ -1422,8 +1422,10 @@ export default function App() {
     L.index = i
     L.cycles = 0
     L.levelDone = false
-    if (L.id === 'wake') L.wordsAt = performance.now() + LEVEL_WORD_DELAY_MS   // the name first, then the words
-    else { fadeLevelWord('inhale'); fadeLevelWord('exhale') }
+    // The name first, then the words: Breathe's first word, and Sync's pace
+    // (its first bell and "Inhale"), wait until the name fades out.
+    L.wordsAt = performance.now() + LEVEL_WORD_DELAY_MS
+    if (L.id !== 'wake') { fadeLevelWord('inhale'); fadeLevelWord('exhale') }
     setLevelIndex(i)
     setLevelNameVisible(true)
     levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
@@ -1668,7 +1670,7 @@ export default function App() {
         }
       }
       // Sync: the pace starts on the user's next inhale (first bell, rings).
-      if (L.id === 'sync' && !L.paceStarted && turned === 'inhale') {
+      if (L.id === 'sync' && !L.paceStarted && turned === 'inhale' && now >= L.wordsAt) {
         L.paceStarted = true
         L.phase = 'exhale'
         L.phaseT = nowS
