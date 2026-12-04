@@ -29,6 +29,14 @@ const css = `
   75% { opacity: 0.9; }
   100% { transform: scale(0.6); opacity: 0; }
 }
+@keyframes level-press-sync-up {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.2); opacity: 0.9; }
+}
+@keyframes level-press-sync-down {
+  0% { transform: scale(1.2); opacity: 0.9; }
+  100% { transform: scale(0.6); opacity: 0.9; }
+}
 @keyframes level-tilt-up {
   0% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
   15% { transform: perspective(480px) rotateX(70deg); opacity: 1; }
@@ -52,7 +60,7 @@ const css = `
   100% { transform: perspective(480px) rotateX(70deg); }
 }
 `
-const PRESS_S = 2
+const PRESS_S = 6   // one Breathe / Count loop (Sync: one move per bell, its phase's length)
 const TILT_S = 6   // one Breathe / Count loop (Sync: one tilt per bell, its phase's length)
 
 // kind: 'touch' | 'tilt'. dir: 'up' (inhale) | 'down' (exhale) | null = hidden.
@@ -65,14 +73,23 @@ const PHONE_W = 84
 const PHONE_H = 150
 const BORDER = 4
 
-function Ring({ which }) {
+function RingBody({ animation }) {
   return (
     <div style={{
       width: RING, height: RING, borderRadius: '50%',
       border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 24px ${GLOW}, inset 0 0 24px ${GLOW}`,
-      animation: `level-press-${which} ${PRESS_S}s ease-in-out infinite`,
+      animation,
     }} />
   )
+}
+
+function Ring({ which }) {
+  return <RingBody animation={`level-press-${which} ${PRESS_S}s ease-in-out infinite`} />
+}
+
+// Sync: one bloom (inhale) or gather (exhale) per bell over its phase, no fades.
+function BeatRing({ which, seconds }) {
+  return <RingBody animation={`level-press-sync-${which} ${seconds}s ease-in-out 1 forwards`} />
 }
 
 // A phone rocking from flat (foreshortened) up to facing you (inhale), or back
@@ -135,8 +152,10 @@ export function LevelHint({ kind, dir, opacity = 1, bottom, beat = null, beatS =
       opacity, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
     }} onAnimationIteration={onLoopEnd}>
       <style>{css}</style>
-      {kind === 'tilt' && beat != null
-        ? (dir && <BeatPhone key={`beat-${beat}`} which={dir} seconds={beatS} />)
+      {beat != null
+        ? (dir && (kind === 'touch'
+          ? <BeatRing key={`beat-${beat}`} which={dir} seconds={beatS} />
+          : <BeatPhone key={`beat-${beat}`} which={dir} seconds={beatS} />))
         : shown && <Glyph key={`${shown}-${run}`} which={shown} />}
     </div>
   )

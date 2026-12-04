@@ -1742,9 +1742,9 @@ export default function App() {
           } else if (cue.hold > 0) cue.hold--
           else cue.opacity = Math.max(0, cue.opacity - CUE_FADE_STEP)
         }
-        // Tilt in Sync: once the pace runs, the phone tilts with every bell at
-        // full, nonstop (LevelHint's BeatPhone).
-        if (L.paceStarted && control === 'tilt') cue.opacity = 1
+        // Touch and Tilt in Sync: once the pace runs, the ring / phone moves
+        // with every bell at full, nonstop (LevelHint's BeatRing / BeatPhone).
+        if (L.paceStarted && (control === 'tilt' || control === 'touch')) cue.opacity = 1
         // Reminder: still too long while it's below full.
         if (!cue.intro && cue.opacity < 1 && Date.now() - lastMoveTime.current >= CUE_REMIND_MS) {
           cue.opacity = 1
