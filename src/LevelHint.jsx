@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { OUTLINE_SHADOW } from './TutorialText'
+import { CUE_SWAP_S } from './levels'
 
 // Levels mode: in-world cues instead of instructions.
 //   LevelHint  -- the "do this" cue for Touch the Screen and Tilt Your Phone
@@ -12,56 +13,41 @@ const OPACITY_FADE_S = 1   // the schedule's opacity steps ease over this (App, 
 const PRIMARY = 'rgb(var(--live-primary-rgb, 141, 177, 161))'
 const GLOW = 'rgba(var(--live-primary-rgb, 141, 177, 161), 0.5)'
 
-// A started loop always plays to its end: a new direction (or hiding) is
-// taken only at the loop's end, where it has faded itself out, and the next
-// loop starts from its beginning (its own fade-in). The overall opacity
-// follows the cue's schedule.
+// The Touch / Tilt cue is a continuous stream: STREAM_COPIES copies of the
+// icon on one STREAM_S loop, each STREAM_S / STREAM_COPIES behind the next
+// (negative delays, so the stream is already full whenever it shows). Each
+// copy fades itself in and out inside its loop, so the stream never has to
+// finish: both directions stay mounted and crossfade (CUE_SWAP_S) the moment
+// the direction changes, and the whole cue fades with the schedule.
+const STREAM_S = 6
+const STREAM_COPIES = 3
+const PARADE_RISE_PX = 150   // Tilt: each phone drifts this far over its loop (up for 'up', down for 'down')
 const css = `
-@keyframes level-press-up {
-  0% { transform: scale(0.6); opacity: 0; }
-  25% { opacity: 0.9; }
-  75% { opacity: 0.9; }
-  100% { transform: scale(1.2); opacity: 0; }
+@keyframes level-ripple-up {
+  0% { transform: scale(0.5); opacity: 0; }
+  20% { opacity: 0.9; }
+  55% { opacity: 0.9; }
+  100% { transform: scale(1.4); opacity: 0; }
 }
-@keyframes level-press-down {
-  0% { transform: scale(1.2); opacity: 0; }
-  25% { opacity: 0.9; }
-  75% { opacity: 0.9; }
-  100% { transform: scale(0.6); opacity: 0; }
+@keyframes level-ripple-down {
+  0% { transform: scale(1.4); opacity: 0; }
+  20% { opacity: 0.9; }
+  55% { opacity: 0.9; }
+  100% { transform: scale(0.5); opacity: 0; }
 }
-@keyframes level-press-sync-up {
-  0% { transform: scale(0.6); opacity: 0.9; }
-  100% { transform: scale(1.2); opacity: 0.9; }
+@keyframes level-parade-up {
+  0% { transform: translateY(${PARADE_RISE_PX / 2}px) perspective(480px) rotateX(70deg); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translateY(${-PARADE_RISE_PX / 2}px) perspective(480px) rotateX(0deg); opacity: 0; }
 }
-@keyframes level-press-sync-down {
-  0% { transform: scale(1.2); opacity: 0.9; }
-  100% { transform: scale(0.6); opacity: 0.9; }
-}
-@keyframes level-tilt-up {
-  0% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
-  15% { transform: perspective(480px) rotateX(70deg); opacity: 1; }
-  70% { transform: perspective(480px) rotateX(0deg); opacity: 1; }
-  85% { transform: perspective(480px) rotateX(0deg); opacity: 1; }
-  100% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
-}
-@keyframes level-tilt-down {
-  0% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
-  15% { transform: perspective(480px) rotateX(0deg); opacity: 1; }
-  70% { transform: perspective(480px) rotateX(70deg); opacity: 1; }
-  85% { transform: perspective(480px) rotateX(70deg); opacity: 1; }
-  100% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
-}
-@keyframes level-tilt-sync-up {
-  0% { transform: perspective(480px) rotateX(70deg); }
-  100% { transform: perspective(480px) rotateX(0deg); }
-}
-@keyframes level-tilt-sync-down {
-  0% { transform: perspective(480px) rotateX(0deg); }
-  100% { transform: perspective(480px) rotateX(70deg); }
+@keyframes level-parade-down {
+  0% { transform: translateY(${-PARADE_RISE_PX / 2}px) perspective(480px) rotateX(0deg); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translateY(${PARADE_RISE_PX / 2}px) perspective(480px) rotateX(70deg); opacity: 0; }
 }
 `
-const PRESS_S = 6   // one Breathe / Count loop (Sync: one move per bell, its phase's length)
-const TILT_S = 6   // one Breathe / Count loop (Sync: one tilt per bell, its phase's length)
 
 // kind: 'touch' | 'tilt'. dir: 'up' (inhale) | 'down' (exhale) | null = hidden.
 // opacity: the schedule's step (0-1). bottom: px from the screen's bottom to
@@ -76,50 +62,50 @@ const BORDER = 4
 function RingBody({ animation }) {
   return (
     <div style={{
+      position: 'absolute',
       width: RING, height: RING, borderRadius: '50%',
       border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 24px ${GLOW}, inset 0 0 24px ${GLOW}`,
-      animation,
+      animation, opacity: 0,
     }} />
   )
 }
 
-function Ring({ which }) {
-  return <RingBody animation={`level-press-${which} ${PRESS_S}s ease-in-out infinite`} />
-}
-
-// Sync: one bloom (inhale) or gather (exhale) per bell over its phase, no fades.
-function BeatRing({ which, seconds }) {
-  return <RingBody animation={`level-press-sync-${which} ${seconds}s ease-in-out 1 forwards`} />
-}
-
 // A phone rocking from flat (foreshortened) up to facing you (inhale), or back
-// down (exhale). The perspective is part of the transform itself (not the
-// parent's), so the reclined pose looks the same at both ends of every loop.
+// down (exhale), while it drifts along the parade. The perspective is part of
+// the transform itself (not the parent's), so the reclined pose looks the same
+// at both ends of every loop.
 function PhoneBody({ animation }) {
   return (
     <div style={{
+      position: 'absolute',
       width: PHONE_W, height: PHONE_H, borderRadius: 16,
       border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 21px ${GLOW}`,
-      transformOrigin: '50% 100%', animation,
-      position: 'relative', willChange: 'transform, opacity',
+      transformOrigin: '50% 100%', animation, opacity: 0,
+      willChange: 'transform, opacity',
     }}>
       <div style={{ position: 'absolute', bottom: 10, left: '50%', width: 21, height: 4, marginLeft: -10.5, borderRadius: 2, background: PRIMARY }} />
     </div>
   )
 }
 
-function Phone({ which }) {
-  return <PhoneBody animation={`level-tilt-${which} ${TILT_S}s ease-in-out infinite`} />
-}
-
-// Sync: one tilt per bell over its phase, no fades, so the phone rocks up and
-// down in step with the pace (keyed by the beat, like SlidersDiagonal's BeatComet).
-function BeatPhone({ which, seconds }) {
-  return <PhoneBody animation={`level-tilt-sync-${which} ${seconds}s ease-in-out 1 forwards`} />
+// One direction's stream: the copies, evenly staggered.
+function Stream({ kind, which, shown }) {
+  const Body = kind === 'touch' ? RingBody : PhoneBody
+  const name = kind === 'touch' ? `level-ripple-${which}` : `level-parade-${which}`
+  return (
+    <div style={{
+      position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      opacity: shown ? 1 : 0, transition: `opacity ${CUE_SWAP_S}s ease-in-out`,
+    }}>
+      {Array.from({ length: STREAM_COPIES }, (_, i) => (
+        <Body key={i} animation={`${name} ${STREAM_S}s ease-in-out ${(-i * STREAM_S) / STREAM_COPIES}s infinite`} />
+      ))}
+    </div>
+  )
 }
 
 // The direction shown, latched: it changes only at a loop's end.
-// (Exported for SlidersDiagonal's comet.)
+// (Used by SlidersDiagonal's comet.)
 export function useLoopLatch(dir) {
   const [shown, setShown] = useState(dir)
   const dirRef = useRef(dir)
@@ -130,33 +116,19 @@ export function useLoopLatch(dir) {
   return [shown, onLoopEnd]
 }
 
-export function LevelHint({ kind, dir, opacity = 1, bottom, beat = null, beatS = TILT_S }) {
-  const [shown, onLoopEnd] = useLoopLatch(dir)
-  // Back from fully faded out: the loop starts again from its beginning.
-  const [run, setRun] = useState(0)
-  const zeroAtRef = useRef(opacity > 0 ? null : performance.now())
-  useEffect(() => {
-    if (opacity <= 0) { if (zeroAtRef.current === null) zeroAtRef.current = performance.now() }
-    else {
-      if (zeroAtRef.current !== null && performance.now() - zeroAtRef.current >= OPACITY_FADE_S * 1000) setRun((r) => r + 1)
-      zeroAtRef.current = null
-    }
-  }, [opacity])
-  const Glyph = kind === 'touch' ? Ring : kind === 'tilt' ? Phone : null
-  if (!Glyph) return null
+export function LevelHint({ kind, dir, opacity = 1, bottom }) {
+  if (kind !== 'touch' && kind !== 'tilt') return null
+  // Tilt: room for the parade's travel.
+  const h = kind === 'tilt' ? BOX + PARADE_RISE_PX : BOX
   return (
     <div style={{
       position: 'absolute', bottom, left: '50%', transform: 'translate(-50%, 50%)',
-      width: BOX, height: BOX, pointerEvents: 'none', zIndex: 99,
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      opacity, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
-    }} onAnimationIteration={onLoopEnd}>
+      width: BOX, height: h, pointerEvents: 'none', zIndex: 99,
+      opacity: dir ? opacity : 0, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
+    }}>
       <style>{css}</style>
-      {beat != null
-        ? (dir && (kind === 'touch'
-          ? <BeatRing key={`beat-${beat}`} which={dir} seconds={beatS} />
-          : <BeatPhone key={`beat-${beat}`} which={dir} seconds={beatS} />))
-        : shown && <Glyph key={`${shown}-${run}`} which={shown} />}
+      <Stream kind={kind} which="up" shown={dir === 'up'} />
+      <Stream kind={kind} which="down" shown={dir === 'down'} />
     </div>
   )
 }
@@ -165,8 +137,9 @@ export function LevelHint({ kind, dir, opacity = 1, bottom, beat = null, beatS =
 // level's name. nameVisible fades the big name in and out. top: px of the dot
 // row. wordTop: CSS top of the Inhale / Exhale line's center (the big name
 // sits directly above it, in front of the Morph). wordSize: the words' size.
-const DOT_COL_PX = 72        // each dot's column (dot centers this far apart)
-const DOT_LABEL_SIZE = 13    // = the Home / Restart buttons' text
+const DOT_COL_PX = 104       // each dot's column (dot centers this far apart)
+const DOT_LABEL_SIZE = 20    // 1.5x the Home / Restart buttons' text
+const DOT_SIZE = 14
 const TEXT_COLOR = 'var(--live-text-color, rgba(255,255,255,0.9))'
 export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nameSize = NAME_SIZE, wordSize = NAME_SIZE }) {
   // Center-to-center: half the name's line plus half the words' line.
@@ -179,13 +152,13 @@ export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nam
         display: 'flex', pointerEvents: 'none', fontFamily: 'sans-serif',
       }}>
         {Array.from({ length: count }, (_, i) => (
-          <div key={i} style={{ width: DOT_COL_PX, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+          <div key={i} style={{ width: DOT_COL_PX, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
             <div style={{
-              width: 7, height: 7, borderRadius: '50%',
+              width: DOT_SIZE, height: DOT_SIZE, borderRadius: '50%',
               background: i <= index ? PRIMARY : 'transparent',
               border: `1px solid ${PRIMARY}`,
               opacity: i === index ? 1 : i < index ? 0.6 : 0.35,
-              boxShadow: i === index ? `0 0 8px ${GLOW}` : 'none',
+              boxShadow: i === index ? `0 0 16px ${GLOW}` : 'none',
               transition: 'all 1.5s ease',
             }} />
             {/* The current level's name stays under its dot until the next level's fades in. */}

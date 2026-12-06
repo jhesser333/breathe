@@ -34,10 +34,11 @@ export const WAKE_NEXT_MS = 3000       // done -> next level starts this long af
 // range used is pulled in by TILT_MARGIN of its span at each end.
 export const TILT_MARGIN = 0.1
 export const TILT_MIN_SPAN_DEG = 15    // smaller learned spans are ignored (keeps the old range)
-// Tilt starting up (breath >= TILT_SETTLE_ABOVE at the first reading): an
+// Tilt starting up (breath >= TILT_SETTLE_ABOVE at the first reading, i.e.
+// anywhere but flat): an
 // Exhale step first, nothing counted. It ends at CUE_FLIP_LOW, or once the
 // phone has tilted down WAKE_TILT_STROKE_DEG and turns back up this far.
-export const TILT_SETTLE_ABOVE = 0.5
+export const TILT_SETTLE_ABOVE = 0.05   // = CUE_FLIP_LOW
 export const SETTLE_TURN_DEG = 3
 
 // Count
@@ -95,4 +96,6 @@ export const CUE_DEADBAND = 0.08       // inhale-start detection for the cue's b
 // back toward Inhale at CUE_FLIP_LOW (the slider comet's next run starts then).
 export const CUE_FLIP_HIGH = 0.95
 export const CUE_FLIP_LOW = 0.05
+// Touch / Tilt cue streams: the two directions crossfade over this as the cue flips.
+export const CUE_SWAP_S = 0.75
 export const TILT_MOVE_DEG = 4         // Tilt: a change this big counts as moving (hides the cue)

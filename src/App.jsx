@@ -1411,7 +1411,6 @@ export default function App() {
   const [levelHintOpacity, setLevelHintOpacity] = useState(1)   // the cue's schedule step (1, 0.75, ... 0)
   const levelHintOpacityRef = useRef(1)
   const [levelHintBeat, setLevelHintBeat] = useState(null)   // Sync: the bell count (comet runs on each), else null
-  const [levelHintBeatS, setLevelHintBeatS] = useState(6)   // Sync: that bell's phase length (s), for the Tilt cue's one tilt per bell
   // Levels' Inhale / Exhale words (LevelWords): each one's target opacity and transition.
   const WORDS_OFF = { inhale: { op: 0, s: 0, ease: 'linear' }, exhale: { op: 0, s: 0, ease: 'linear' } }
   const [levelWords, setLevelWords] = useState(WORDS_OFF)
@@ -1750,7 +1749,6 @@ export default function App() {
             beginOutro(exhaleDuration)
           }
           L.beat++
-          setLevelHintBeatS(ph === 'inhale' ? inhaleDuration : exhaleDuration)
           setLevelHintBeat(L.beat)
           // The first paced breaths: the word fades in with its bell.
           if (L.pacedBreaths <= SYNC_WORD_BREATHS) {
@@ -2719,7 +2717,7 @@ export default function App() {
   // texts center between the mode name and the top of Continue.
   // The caption: the Space Ship mode runs as 'tutorial' but keeps its own name.
   const modeLabel = shipSelected && mode === 'tutorial' ? MODE_LABELS.ship : MODE_LABELS[mode]
-  const modeLabelLines = (modeLabel || '').includes(': ') ? 2 : 1
+  const modeLabelLines = 1   // the mode caption is always one line
   // Tutorial Parts 1 and 2 add Skip Tutorial in Continue's spot; Continue moves up.
   const showSkip = mode === 'tutorial' && (tutorialScreenId === 'part1' || tutorialScreenId === 'part2')
   const skipBottom = 16 + sliderShiftUp + 12
@@ -2857,10 +2855,9 @@ export default function App() {
           <span style={{
             color: 'var(--live-text-color, rgba(255,255,255,0.7))', fontSize: 13, lineHeight: `${MODE_CAPTION_LINE_PX}px`, fontFamily: 'sans-serif',
             letterSpacing: '0.08em', textTransform: 'uppercase',
-            display: 'block', textAlign: 'center', whiteSpace: 'pre',
+            display: 'block', textAlign: 'center', whiteSpace: 'nowrap',
           }}>
-            {/* Break "Guided Breathing: X" after the colon; others stay on one line */}
-            {modeLabel?.replace(': ', ':\n')}
+            {modeLabel}
           </span>
         </div>
         {mode === 'slowing' && (
@@ -2880,7 +2877,7 @@ export default function App() {
         {shapeOption === 'i' && !micCheckKey && <InputTestReadout readoutRef={inputReadoutRef} />}
         {mode === 'levels' && (breathControl === 'touch' || breathControl === 'tilt') && (
           // In the gap between the slider tracks, in the sliders' own layer offset.
-          <LevelHint kind={breathControl} dir={levelHint} opacity={levelHintOpacity} bottom={HINT_GAP_BOTTOM + sliderShiftUp} beat={levelHintBeat} beatS={levelHintBeatS} />
+          <LevelHint kind={breathControl} dir={levelHint} opacity={levelHintOpacity} bottom={HINT_GAP_BOTTOM + sliderShiftUp} />
         )}
         {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} names={LEVELS.map((l) => l.name)}
           nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12}
@@ -2890,7 +2887,7 @@ export default function App() {
         {micCheckKey > 0 && <MicCheck statusRef={micCheckStatusRef} onSkip={finishMicCheck}
           onBell={(kind) => audioRef.current.testBell(BELL_INHALE_EXHALE, kind === 'inhale' ? BELL_INHALE_GAIN : 1)}
           onBellStop={() => audioRef.current.stopBell()} minimal={mode === 'levels'} />}
-        <TutorialText region={tutorialScreenRegion} topPx={tutorialAtTop ? MODE_CAPTION_TOP + ((modeLabel || '').includes(': ') ? 4 : 3) * MODE_CAPTION_LINE_PX + INTRO_EXTRA_LINES * TEXT_SIZE_INTRO * 1.2 : null} text={tutorialText} visible={tutorialVisible} opacity={tutorialOpacity} fadeMs={tutorialFadeMs}
+        <TutorialText region={tutorialScreenRegion} topPx={tutorialAtTop ? MODE_CAPTION_TOP + 3 * MODE_CAPTION_LINE_PX + INTRO_EXTRA_LINES * TEXT_SIZE_INTRO * 1.2 : null} text={tutorialText} visible={tutorialVisible} opacity={tutorialOpacity} fadeMs={tutorialFadeMs}
           size={tutorialAtTop ? TEXT_SIZE_INTRO
             : mode === 'levels' ? LEVEL_TEXT_SIZE
             : (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale || tutorialText === TEXTS.boxHold) ? TEXT_SIZE_CAPTION
