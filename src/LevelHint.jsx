@@ -38,16 +38,16 @@ const css = `
   100% { transform: scale(1.4); opacity: 0; }
 }
 @keyframes level-parade-up {
-  0% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
+  0% { transform: perspective(300px) rotateX(70deg); opacity: 0; }
   20% { opacity: 1; }
   80% { opacity: 1; }
-  100% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
+  100% { transform: perspective(300px) rotateX(0deg); opacity: 0; }
 }
 @keyframes level-parade-down {
-  0% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
+  0% { transform: perspective(300px) rotateX(0deg); opacity: 0; }
   20% { opacity: 1; }
   80% { opacity: 1; }
-  100% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
+  100% { transform: perspective(300px) rotateX(70deg); opacity: 0; }
 }
 `
 

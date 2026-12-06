@@ -1618,11 +1618,9 @@ export default function App() {
             L.hintDir = 'up'
             L.betaMin = beta
             L.betaMax = beta
-          } else if (L.w.exhale.state === 'off' && now >= L.wordsAt) {
-            // "Exhale" after the level name (the words below take over at the end).
-            L.w.exhale = { state: 'in', inAt: now }
-            showLevelWord('exhale', 1)
           }
+          // (No big word during the step: the cue and the lit "exhale" label
+          // show the way; "Inhale" is the first word, once it's done.)
         }
       }
       if (L.id === 'wake') {
@@ -1724,7 +1722,8 @@ export default function App() {
         const T = levelLabelRef.current
         const at = (delay) => (L.id === 'wake' ? Math.max(now + delay, L.wordsAt) : now + delay)
         const queue = (phase, delay) => { if (T.pending?.phase !== phase && !(T.pending === null && T.phase === phase)) T.pending = { phase, at: at(delay) } }
-        if (L.settle === 'on') { queue('exhale', 0); T.end = null }
+        // Tilt's Exhale-first step: "exhale" lights at once (no big word to wait for).
+        if (L.settle === 'on') { if (T.phase !== 'exhale') { T.phase = 'exhale'; T.pending = null }; T.end = null }
         else {
           if (T.end === null) { T.end = 'bottom'; T.hi = b; T.lo = b; queue('inhale', WORD_DELAY_MS) }
           T.hi = Math.max(T.hi, b)
