@@ -128,7 +128,7 @@ function Comet({ pathD, dir }) {
 
 // Sync (hintBeat set): one run per bell, keyed by the beat so it starts at
 // the strike, in the pace's direction; no fades, so it runs back and forth
-// nonstop in step with the pace (App holds the cue at full in Sync).
+// nonstop in step with the pace (when the cue schedule shows it).
 function BeatComet({ pathD, dir }) {
   if (!dir) return null
   const anim = `slider-comet-sync-${dir} ${COMET_TRAVEL_S}s linear 0s 1 both`

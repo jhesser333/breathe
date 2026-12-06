@@ -82,14 +82,14 @@ export const OUTRO_END_EARLY_MS = 100
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots
-// The control cue (Touch ring, Tilt phone, slider comet): it plays
-// nonstop from Wake through Count's first CUE_FULL_COUNT_BREATHS breaths,
-// then each breath (inhale start) lowers it CUE_FADE_STEP until it's gone.
-// Still for CUE_REMIND_MS while it's below full brings it back at full for
-// one breath, then it fades by the same steps. A started loop always plays
-// to its end (LevelHint, SlidersDiagonal).
-export const CUE_FULL_COUNT_BREATHS = 5
-export const CUE_FADE_STEP = 0.25
+// The control cue (Touch ring, Tilt phone, slider comet): full as Breathe
+// starts (and through Tilt's Exhale-first step), then every inhale start after
+// the first lowers it CUE_BREATHE_STEP, so it's gone as Breathe's last breath
+// begins, before Count. Still for CUE_REMIND_MS while it's below full (any
+// level, Sync too) brings it back at full; moving again, it fades out over
+// CUE_RETURN_BREATHS inhale starts.
+export const CUE_BREATHE_STEP = 1 / (WAKE_LEVEL_BREATHS - 1)
+export const CUE_RETURN_BREATHS = 2
 export const CUE_REMIND_MS = 3000
 export const CUE_DEADBAND = 0.08       // inhale-start detection for the cue's breath count
 // The cue flips at the ends: toward Exhale once the breath reaches CUE_FLIP_HIGH,

@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge, LevelWords } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_ART_FADE_S, OUTRO_END_EARLY_MS,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_BREATHE_STEP, CUE_RETURN_BREATHS, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_ART_FADE_S, OUTRO_END_EARLY_MS,
   PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
   SYNC_WORD_BREATHS, SYNC_WORD_SHOW_FRAC, WAKE_WORD_FADE_STEP, WAKE_LEVEL_BREATHS, WORD_END_HIGH, WORD_END_LOW, WORD_DELAY_MS, WORD_FADE_IN_S, WORD_FADE_OUT_S,
 } from './levels'
@@ -1417,7 +1417,7 @@ export default function App() {
     // The control cue's schedule (see CUE_* in levels.js): its own inhale-start
     // tracker, the intro (full through Count's first breaths), its opacity, and
     // a reminder's breaths held at full.
-    cue: { dir: -1, extreme: null, intro: true, countBreaths: 0, opacity: 1, hold: 0 },
+    cue: { dir: -1, extreme: null, started: false, returning: false, opacity: 1 },
     // Tilt: the Exhale-first step when the phone starts up (null = not yet
     // decided, 'on', 'off'), with its highest and lowest raw tilt.
     settle: null, settleMax: -Infinity, settleMin: Infinity,
@@ -1835,22 +1835,22 @@ export default function App() {
           else if (cue.extreme - b > CUE_DEADBAND) { cue.dir = -1; cue.extreme = b }
         } else if (b < cue.extreme) cue.extreme = b
         else if (b - cue.extreme > CUE_DEADBAND) { cue.dir = 1; cue.extreme = b; inhaleStart = true }
-        if (inhaleStart) {
-          if (cue.intro) {
-            if (L.id !== 'wake' && ++cue.countBreaths > CUE_FULL_COUNT_BREATHS) {
-              cue.intro = false
-              cue.opacity = 1 - CUE_FADE_STEP
-            }
-          } else if (cue.hold > 0) cue.hold--
-          else cue.opacity = Math.max(0, cue.opacity - CUE_FADE_STEP)
+        // (Tilt's Exhale-first step: full, nothing counts.)
+        if (inhaleStart && L.settle !== 'on') {
+          if (cue.returning) {
+            // Moving again after a reminder: out over CUE_RETURN_BREATHS breaths.
+            cue.opacity = Math.max(0, cue.opacity - 1 / CUE_RETURN_BREATHS)
+            if (cue.opacity <= 0) cue.returning = false
+          } else if (L.id === 'wake') {
+            // Breathe: a step down each breath after the first.
+            if (!cue.started) cue.started = true
+            else cue.opacity = Math.max(0, cue.opacity - CUE_BREATHE_STEP)
+          }
         }
-        // In Sync, once the pace runs, the cue moves with every bell at full,
-        // nonstop (LevelHint's BeatRing / BeatPhone, SlidersDiagonal's BeatComet).
-        if (L.paceStarted) cue.opacity = 1
-        // Reminder: still too long while it's below full.
-        if (!cue.intro && cue.opacity < 1 && Date.now() - lastMoveTime.current >= CUE_REMIND_MS) {
+        // Reminder: still too long while it's below full (any level, Sync too).
+        if (cue.opacity < 1 && Date.now() - lastMoveTime.current >= CUE_REMIND_MS) {
           cue.opacity = 1
-          cue.hold = 1
+          cue.returning = true
         }
         // Hysteresis, so it doesn't flip back and forth around the middle.
         const lastDir = L.hintDir || 'up'
