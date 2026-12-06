@@ -90,19 +90,23 @@ function PhoneBody({ animation }) {
   )
 }
 
-// One direction's stream: the copies, evenly staggered. delayIn: fading in
-// after the other stream's fade-out and the rest (a swap), not at once.
-function Stream({ kind, which, shown, delayIn }) {
+// One direction's stream, (re)mounted each time it shows (LevelHint keys it
+// by its run): the first copy starts from its start pose after `start` s and
+// fades itself in as it begins to move; the others follow STREAM_S /
+// STREAM_COPIES behind (waiting invisible at their 0% pose, fill backwards).
+// Shown, the layer is on at once (the copies do the fading in); hidden, the
+// whole stream fades out over CUE_SWAP_S, mid-motion.
+function Stream({ kind, which, shown, start }) {
   const Body = kind === 'touch' ? RingBody : PhoneBody
   const name = kind === 'touch' ? `level-ripple-${which}` : `level-parade-${which}`
   return (
     <div style={{
       position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
       opacity: shown ? 1 : 0,
-      transition: `opacity ${CUE_SWAP_S}s ease-in-out ${shown && delayIn ? CUE_SWAP_S + CUE_GAP_S : 0}s`,
+      transition: shown ? 'none' : `opacity ${CUE_SWAP_S}s ease-in-out`,
     }}>
       {Array.from({ length: STREAM_COPIES }, (_, i) => (
-        <Body key={i} animation={`${name} ${STREAM_S}s ease-in-out ${(-i * STREAM_S) / STREAM_COPIES}s infinite`} />
+        <Body key={i} animation={`${name} ${STREAM_S}s ease-in-out ${start + (i * STREAM_S) / STREAM_COPIES}s infinite backwards`} />
       ))}
     </div>
   )
@@ -121,15 +125,28 @@ export function useLoopLatch(dir) {
 }
 
 export function LevelHint({ kind, dir, opacity = 1, bottom }) {
-  // A swap (one direction straight to the other) waits for the old stream to
-  // fade out and the rest; showing from hidden fades in at once.
+  // Each direction's run (its stream's key) and start delay. A direction that
+  // starts showing restarts from its first copy: straight away from hidden,
+  // or on a swap (one direction straight to the other) once the old stream
+  // has faded out and the cue has rested (CUE_SWAP_S + CUE_GAP_S).
   const prevDirRef = useRef(dir)
-  const swapRef = useRef(false)
+  const runRef = useRef({ up: { n: 0, start: 0 }, down: { n: 0, start: 0 } })
   if (dir !== prevDirRef.current) {
-    swapRef.current = prevDirRef.current !== null && dir !== null
+    if (dir !== null) runRef.current[dir] = { n: runRef.current[dir].n + 1, start: prevDirRef.current !== null ? CUE_SWAP_S + CUE_GAP_S : 0 }
     prevDirRef.current = dir
   }
+  // Back from fully faded out (the schedule at 0 for its whole fade): restart too.
+  const zeroAtRef = useRef(null)
+  const now = performance.now()
+  if (!(dir && opacity > 0)) { if (zeroAtRef.current === null) zeroAtRef.current = now }
+  else {
+    if (zeroAtRef.current !== null && now - zeroAtRef.current >= OPACITY_FADE_S * 1000 && prevDirRef.current === dir) {
+      runRef.current[dir] = { n: runRef.current[dir].n + 1, start: 0 }
+    }
+    zeroAtRef.current = null
+  }
   if (kind !== 'touch' && kind !== 'tilt') return null
+  const runs = runRef.current
   return (
     <div style={{
       position: 'absolute', bottom, left: '50%', transform: 'translate(-50%, 50%)',
@@ -137,8 +154,8 @@ export function LevelHint({ kind, dir, opacity = 1, bottom }) {
       opacity: dir ? opacity : 0, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
     }}>
       <style>{css}</style>
-      <Stream kind={kind} which="up" shown={dir === 'up'} delayIn={swapRef.current} />
-      <Stream kind={kind} which="down" shown={dir === 'down'} delayIn={swapRef.current} />
+      <Stream key={`up-${runs.up.n}`} kind={kind} which="up" shown={dir === 'up'} start={runs.up.start} />
+      <Stream key={`down-${runs.down.n}`} kind={kind} which="down" shown={dir === 'down'} start={runs.down.start} />
     </div>
   )
 }
