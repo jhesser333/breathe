@@ -549,7 +549,7 @@ function sampleSpherePositions(count) {
   return positions
 }
 
-export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent }) {
+export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, countWindDownRef = null }) {
   const groupRef = useRef()
   const matRef = useRef()
 
@@ -981,6 +981,10 @@ float dissolveHash(vec3 p) {
     // straight to the other set, so a breath taken while the previous cycle's
     // rings are still falling is counted (and visible) immediately.
     const countingEnabled = !!(breathCountingEnabledRef && breathCountingEnabledRef.current)
+    // Winding down (Levels' Sync after its last cycle): the falling set plays
+    // out, but no next set shows (no ghosts, no new pieces). Counting stays
+    // on so nothing is cut off.
+    const windDown = !!(countWindDownRef && countWindDownRef.current)
     // Count source: the left slider, or (Box Breathing / Slowing Down) a paced
     // 0 (exhale) -> 1 (inhale) progress ref chosen by App.jsx.
     const countSource = breathCountSourceRef && breathCountSourceRef.current
@@ -1207,7 +1211,7 @@ float dissolveHash(vec3 p) {
         // Slider-driven: the start of each Inhale counts the next piece right
         // away; it fades in on its own timer (loop above), so turning back
         // early never undoes it and fast breaths overlap their fade-ins.
-        if (risingStarted && breathLockedCountRef.current < BREATH_RING_COUNT) {
+        if (risingStarted && !windDown && breathLockedCountRef.current < BREATH_RING_COUNT) {
           const activeIdx = base + breathLockedCountRef.current
           breathAppearStartRef.current[activeIdx] = now
           // The flash starts from wherever the piece is (its dim ghost, or 0).
@@ -1222,7 +1226,7 @@ float dissolveHash(vec3 p) {
       }
 
       if (breathLockedCountRef.current < BREATH_RING_COUNT) {
-        if (breathArmedRef.current && !userDriven) {
+        if (breathArmedRef.current && !userDriven && !windDown) {
           const activeIdx = base + breathLockedCountRef.current
           if (breathMaterials[activeIdx].opacity > 0) startAppearSpin(activeIdx)
           const progress = THREE.MathUtils.clamp((raw - BREATH_FADE_START) / (BREATH_FADE_THRESHOLD - BREATH_FADE_START), 0, 1)
@@ -1289,7 +1293,7 @@ float dissolveHash(vec3 p) {
     // Ghosts (see GHOST_*): the pieces still to come, faint, the next one
     // pulsing. Slider-driven counting only.
     {
-      const want = countingEnabled && userDriven ? 1 : 0
+      const want = countingEnabled && userDriven && !windDown ? 1 : 0
       const step = delta / GHOST_FADE_S
       ghostOnRef.current = Math.min(1, Math.max(0, ghostOnRef.current + THREE.MathUtils.clamp(want - ghostOnRef.current, -step, step)))
       const set = breathActiveSetRef.current
@@ -1298,7 +1302,7 @@ float dissolveHash(vec3 p) {
       // (One last pass once g reaches 0 clears them; untouched otherwise.)
       const shown = g > 0 || ghostShownRef.current
       ghostShownRef.current = g > 0
-      if (shown && countingEnabled && userDriven && !breathSetFallingRef.current[set]) {
+      if (shown && countingEnabled && userDriven && !windDown && !breathSetFallingRef.current[set]) {
         const base = set * BREATH_RING_COUNT
         const locked = breathLockedCountRef.current
         for (let k = locked; k < BREATH_RING_COUNT; k++) {

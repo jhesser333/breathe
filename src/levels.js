@@ -66,14 +66,18 @@ export const SYNC_RECOVER_S = 1.5      // back in step: the color returns with t
 export const SYNC_WORD_BREATHS = 2     // "Inhale" / "Exhale" with the bells for this many paced breaths
 export const SYNC_WORD_SHOW_FRAC = 0.5 // each word starts its 3 s fade-out at this fraction of its phase (gone by the next bell)
 
-// Sync ends after SYNC_CYCLES 5-breath cycles: SYNC_NEXT_MS after the last
-// cycle's fall starts, Levels starts over at Breathe in the next palette and
-// sound group. The world dims and the sound fades out over LEVELS_REDIM_S,
-// then Breathe's breaths bloom it again. (In Levels the palette and sound
-// change only there, not every 5 breaths.)
+// Sync starts once the user is exhaling: its dot, header and resting pace
+// rings fade in together (the rings over SYNC_ART_FADE_S, the header's 1.5 s),
+// and the pace's first bell and "Inhale" come on the inhale that follows.
+export const SYNC_ART_FADE_S = 1.5
+// Sync ends after SYNC_CYCLES 5-breath cycles: no next set shows, and the
+// pace's next Exhale carries the new round in. Over that exhale the pace
+// rings fade out, the world dims (smootherstep) and the sound fades; Breathe
+// starts OUTRO_END_EARLY_MS before it ends (so no Inhale bell rings), in the
+// next palette and sound group, and its breaths bloom it again. (In Levels the
+// palette and sound change only there, not every 5 breaths.)
 export const SYNC_CYCLES = 3
-export const SYNC_NEXT_MS = 4000
-export const LEVELS_REDIM_S = 2.5
+export const OUTRO_END_EARLY_MS = 100
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots

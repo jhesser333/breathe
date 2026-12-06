@@ -164,11 +164,13 @@ export function LevelHint({ kind, dir, opacity = 1, bottom, beat = null, beatS =
 // count: number of levels; index: current (0-based, -1 = none); names: each
 // level's name. nameVisible fades the big name in and out. top: px of the dot
 // row. wordTop: CSS top of the Inhale / Exhale line's center (the big name
-// sits two lines above it, an empty line between, in front of the Morph).
+// sits directly above it, in front of the Morph). wordSize: the words' size.
 const DOT_COL_PX = 72        // each dot's column (dot centers this far apart)
 const DOT_LABEL_SIZE = 13    // = the Home / Restart buttons' text
-export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nameSize = NAME_SIZE }) {
-  const lineH = nameSize * 1.2
+const TEXT_COLOR = 'var(--live-text-color, rgba(255,255,255,0.9))'
+export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nameSize = NAME_SIZE, wordSize = NAME_SIZE }) {
+  // Center-to-center: half the name's line plus half the words' line.
+  const offset = (nameSize * 1.2 + wordSize * 1.2) / 2
   if (index < 0) return null
   return (
     <>
@@ -197,13 +199,13 @@ export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nam
           </div>
         ))}
       </div>
-      {/* The big name: the Inhale / Exhale words' size and look, in the
-          primary (the Start button's text color), two lines above them (an empty line between). */}
+      {/* The big name: larger than the Inhale / Exhale words, in the live
+          text color (the words take the primary), directly above them. */}
       <div style={{
         position: 'absolute', top: wordTop, left: 0, right: 0,
-        transform: `translateY(calc(-50% - ${2 * lineH}px))`,
+        transform: `translateY(calc(-50% - ${offset}px))`,
         textAlign: 'center', pointerEvents: 'none', zIndex: 100, fontFamily: 'sans-serif',
-        color: PRIMARY, fontSize: nameSize,
+        color: TEXT_COLOR, fontSize: nameSize,
         fontWeight: 700, lineHeight: 1.2, textShadow: OUTLINE_SHADOW,
         opacity: nameVisible ? 1 : 0, transition: 'opacity 1.5s ease',
       }}>
@@ -216,11 +218,12 @@ export function LevelBadge({ count, index, names, nameVisible, top, wordTop, nam
 // Levels' Inhale / Exhale words: both stacked in one spot, so one can ease
 // out while the other eases in. words: { inhale: { op, s, ease }, exhale: ... }
 // -- each word's target opacity and the transition to it (set at events by
-// App, never per frame). top: CSS top of the line's center.
+// App, never per frame). top: CSS top of the line's center. In the primary
+// (the level name takes the text color).
 export function LevelWords({ words, top, size, inhaleText, exhaleText }) {
   const style = (w) => ({
     gridArea: '1 / 1', textAlign: 'center',
-    color: 'var(--live-text-color, rgba(255,255,255,0.9))', fontSize: size,
+    color: PRIMARY, fontSize: size,
     fontWeight: 700, lineHeight: 1.2, textShadow: OUTLINE_SHADOW,
     opacity: w.op, transition: `opacity ${w.s}s ${w.ease}`,
   })

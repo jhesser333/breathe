@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge, LevelWords } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_NEXT_MS, LEVELS_REDIM_S,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_FULL_COUNT_BREATHS, CUE_FADE_STEP, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_ART_FADE_S, OUTRO_END_EARLY_MS,
   PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
   SYNC_WORD_BREATHS, SYNC_WORD_SHOW_FRAC, WAKE_WORD_FADE_STEP, WAKE_LEVEL_BREATHS, WORD_END_HIGH, WORD_END_LOW, WORD_DELAY_MS, WORD_FADE_IN_S, WORD_FADE_OUT_S,
 } from './levels'
@@ -122,6 +122,7 @@ const TUTORIAL_TEXT_LIFT_PX = 72       // 30 px tutorial text sits 2 lines (2 x 
 // Levels: the level name and the Inhale / Exhale words share one size; the
 // name sits where it was, the words one line under it.
 const LEVEL_TEXT_SIZE = 45
+const LEVEL_NAME_SIZE = 60             // Levels' big level name (larger than the words)
 const LEVEL_WORD_LIFT_PX = 30          // the words' liftPx (TutorialText): 30 px above the default spot
 const LEVEL_WORD_DELAY_MS = LEVEL_NAME_SHOW_MS   // Breathe: the first word fades in as the level name fades out
 const PRACTICE_AFTER_BREATHS = 2       // breaths after "Notice how..." before Part 2
@@ -547,7 +548,7 @@ export default function App() {
   }, [])
   const handleBreathPaletteCycle = useCallback((now) => {
     // Levels: the palette and sound hold for the whole round (they change as
-    // Breathe starts over, restartLevels).
+    // Breathe starts over, beginOutro / finishOutro).
     if (modeRef.current === 'levels') return
     // Audio moves to its next group with the palette (breathAudio.js).
     audioGroupIndexRef.current += 1
@@ -602,6 +603,17 @@ export default function App() {
   // Shape D paced-art startup fade (0-1): written by GatesBoxBreathingD /
   // SlowingDownPaceRingsD over the first Inhale, read by RingParticlesD.
   const paceArtFadeRef = useRef(1)
+  // Levels' Sync: the pace rings shown at rest (fading in with the level name)
+  // before the pace starts, and their fade-out multiplier (1 -> 0) as Sync ends.
+  const pacePreviewRef = useRef(false)
+  const paceArtOutRef = useRef(1)
+  // Levels' Sync: its last count cycle is done, so no next set's ghosts and no new pieces.
+  const countWindDownRef = useRef(false)
+  // Levels: the slider label to light while the user sets their own pace --
+  // the end the breath goes to next (same rule as Breathe's words). phase:
+  // 'inhale' | 'exhale'; end: the last end reached ('top' / 'bottom' / null).
+  const newLabelTrack = () => ({ end: null, hi: -Infinity, lo: Infinity, phase: 'inhale' })
+  const levelLabelRef = useRef(newLabelTrack())
   // Timestamp (performance.now()) of the start of the whole Box Breathing
   // session -- stamped once (never reset per-caption/per-phase), shape-
   // agnostic. Both the caption poll below and TutorialText's per-second
@@ -957,7 +969,9 @@ export default function App() {
       const p = boxPhaseNow()
       return p === null ? null : p.index < 2 ? 'inhale' : 'exhale'
     }
-    if (mode === 'slowing' || mode === 'tutorial' || mode === 'levels') return slowingPhaseNow()
+    // Levels: the pace's phase once Sync's pace runs, else the user's own (levelLabelRef).
+    if (mode === 'levels') return slowingPhaseNow() ?? levelLabelRef.current.phase
+    if (mode === 'slowing' || mode === 'tutorial') return slowingPhaseNow()
     return null
   }, [mode, boxPhaseNow, slowingPhaseNow, balloonPhaseNow])
 
@@ -1375,9 +1389,12 @@ export default function App() {
     settle: null, settleMax: -Infinity, settleMin: Infinity,
     // Count / Sync: 5-breath cycles finished in this level (and whether it's done).
     cycles: 0, levelDone: false,
-    // A new round (restartLevels): the palette it blooms into, and the dim-down
-    // from bloomFrom that runs from redimAt before Wake listens.
-    paletteIndex: 0, redimAt: 0, bloomFrom: null,
+    // A new round (beginOutro / finishOutro): the palette it blooms into, and
+    // the dim-down { from, at, s } (Sync's last Exhale) before Wake listens.
+    paletteIndex: 0, redim: null,
+    // Sync: its reveal ('wait' for an exhale -> 'shown'), its end ('waitExhale'
+    // for the pace's next Exhale bell), and the outro { at, s } under way.
+    syncIntro: null, ending: null, outro: null,
     wordsAt: 0,   // Breathe: its words wait until then (the level name first)
     // Breathe's words (see WORD_* in levels.js): the last end reached
     // ('top' / 'bottom' / null = not started), the breath's highest and lowest
@@ -1415,20 +1432,27 @@ export default function App() {
   }, [])
   const levelLater = useCallback((fn, ms) => { levelTimersRef.current.push(setTimeout(fn, ms)) }, [])
 
-  // Level i starts: its dot lights and its name shows for a moment.
+  // Level i's dot lights and its name shows for a moment.
+  const revealLevel = useCallback((i) => {
+    setLevelIndex(i)
+    setLevelNameVisible(true)
+    levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
+  }, [levelLater])
+
+  // Level i starts. Sync waits to reveal itself until the user is exhaling
+  // (the Levels loop), so its header and pace rings fade in together and the
+  // pace starts on the inhale that follows.
   const startLevel = useCallback((i) => {
     const L = levelRef.current
     L.id = LEVELS[i].id
     L.index = i
     L.cycles = 0
     L.levelDone = false
-    // The name first, then the words: Breathe's first word, and Sync's pace
-    // (its first bell and "Inhale"), wait until the name fades out.
+    // The name first, then Breathe's first word, which waits until the name fades out.
     L.wordsAt = performance.now() + LEVEL_WORD_DELAY_MS
     if (L.id !== 'wake') { fadeLevelWord('inhale'); fadeLevelWord('exhale') }
-    setLevelIndex(i)
-    setLevelNameVisible(true)
-    levelLater(() => setLevelNameVisible(false), LEVEL_NAME_SHOW_MS)
+    if (L.id === 'sync') L.syncIntro = 'wait'
+    else revealLevel(i)
     if (L.id === 'count') {
       // Count: the art's background mounts and the 5-breath count starts
       // (on Sphere D its dim pieces show the 5 breaths ahead). Done after
@@ -1443,9 +1467,9 @@ export default function App() {
       exhaleSecondsRef.current = SYNC_EXHALE_S
       spawnIntervalRef.current = SYNC_INHALE_S + SYNC_EXHALE_S
       L.paceStarted = false
-      setTutorialPaced(true)   // mounts the gates / pace rings, idle until gatesEnabledRef
+      setTutorialPaced(true)   // mounts the gates / pace rings, hidden until revealed (pacePreviewRef)
     }
-  }, [levelLater, fadeLevelWord])
+  }, [revealLevel, fadeLevelWord])
 
   // Wake's bloom done (WAKE_BREATHS breaths, or the mic check finished):
   // learn the tilt range, bloom the rest of the way and fade the sound up.
@@ -1469,43 +1493,51 @@ export default function App() {
     }
   }, [levelLater, startLevel])
 
-  // Sync done: a new round. The pace, bells and count stop, the world goes
-  // back to the Morph alone and dims, the sound fades out, and Breathe starts
-  // over (words and cue as the first time), blooming into the next palette
-  // and sound group.
-  const restartLevelsRef = useRef(null)
-  const restartLevels = useCallback(() => {
+  // Sync done: a new round, riding the pace's last Exhale. beginOutro starts
+  // as that Exhale's bell rings (d = its length): the pace rings fade out, the
+  // world dims into the next palette and the sound fades over the exhale.
+  // finishOutro, just before the exhale ends (so no Inhale bell rings): the
+  // pace and count stop, the world goes back to the Morph alone, and Breathe
+  // starts over (name, words and cue as the first time), blooming into the
+  // next palette and sound group.
+  const beginOutro = useCallback((d) => {
+    const L = levelRef.current
+    if (L.id !== 'sync' || L.outro) return
+    const now = performance.now()
+    L.outro = { at: now, s: d }
+    L.redim = { from: livePaletteRef.current.background.clone(), at: now, s: d }
+    startPaletteLerpTo((L.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length, null, d, true)
+    audioRef.current.setMasterLevel(0, d)
+    fadeLevelWord('inhale')
+    fadeLevelWord('exhale')
+    levelLater(() => finishOutroRef.current?.(), Math.max(0, d * 1000 - OUTRO_END_EARLY_MS))
+  }, [startPaletteLerpTo, fadeLevelWord, levelLater])
+  const finishOutroRef = useRef(null)
+  const finishOutro = useCallback(() => {
     const old = levelRef.current
     if (old.id !== 'sync') return
     clearLevelTimers()
     gatesEnabledRef.current = false
+    pacePreviewRef.current = false
+    paceArtOutRef.current = 1
     pacedCueStageRef.current = 'off'
     breathPhaseRef.current = 'exhale'
     breathCountingEnabledRef.current = false
+    countWindDownRef.current = false
     setTutorialPaced(false)
     setTutorialArt('morph')
     setLevelHintBeat(null)
     syncRef.current = 0
-    fadeLevelWord('inhale')
-    fadeLevelWord('exhale')
-    const next = (old.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length
+    audioGroupIndexRef.current += 1
+    audioRef.current.setCycle(audioGroupIndexRef.current, 0)
     const L = newLevelState()
     L.settle = 'off'   // Tilt's Exhale-first step is for the session's start only
-    L.paletteIndex = next
-    L.redimAt = performance.now()
-    L.bloomFrom = livePaletteRef.current.background.clone()
+    L.paletteIndex = (old.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length
+    L.redim = old.redim   // (all but done: Wake listens once it is)
     levelRef.current = L
-    startPaletteLerpTo(next, null, LEVELS_REDIM_S, true)
-    // (startLevel below sets the words' delay; here they wait for the dark instead.)
-    audioRef.current.setMasterLevel(0, LEVELS_REDIM_S)
-    levelLater(() => {
-      audioGroupIndexRef.current += 1
-      audioRef.current.setCycle(audioGroupIndexRef.current, 0)
-    }, LEVELS_REDIM_S * 1000)
     startLevel(0)
-    L.wordsAt = Math.max(L.wordsAt, L.redimAt + LEVELS_REDIM_S * 1000)
-  }, [clearLevelTimers, levelLater, startLevel, startPaletteLerpTo, fadeLevelWord])
-  restartLevelsRef.current = restartLevels
+  }, [clearLevelTimers, startLevel])
+  finishOutroRef.current = finishOutro
 
   // Each frame while Levels runs: Wake's breath detection and bloom, its
   // first-breath words, and the in-world cue (levelHint).
@@ -1528,11 +1560,14 @@ export default function App() {
         lastMoveTime.current = Date.now()
       }
       // A new round: the world dims first; Wake listens once it's dark.
-      const redimming = L.id === 'wake' && L.bloomFrom && now < L.redimAt + LEVELS_REDIM_S * 1000
+      // (Sync's outro and the new round's Wake share it, see beginOutro.)
+      const redimming = !!L.redim && now < L.redim.at + L.redim.s * 1000
       if (redimming) {
-        const t = THREE.MathUtils.smoothstep((now - L.redimAt) / (LEVELS_REDIM_S * 1000), 0, 1)
-        livePaletteRef.current.background.lerpColors(L.bloomFrom, dim, t)
+        const t = THREE.MathUtils.smootherstep((now - L.redim.at) / (L.redim.s * 1000), 0, 1)
+        livePaletteRef.current.background.lerpColors(L.redim.from, dim, t)
       }
+      // Sync's outro: the pace rings fade out over the last Exhale.
+      if (L.outro) paceArtOutRef.current = 1 - THREE.MathUtils.smoothstep((now - L.outro.at) / (L.outro.s * 1000), 0, 1)
       if (L.id === 'wake' && !L.done && L.settle !== 'off') {
         // Tilt starting up (as a phone is naturally held): first an Exhale
         // step in the dim world, nothing counted, then Wake as usual.
@@ -1648,6 +1683,23 @@ export default function App() {
           livePaletteRef.current.background.lerpColors(dim, full, L.p)
         }
       }
+      // The slider labels (getLabelPhase): the end to breathe toward next.
+      // Reaching an end, or turning back from it after a stroke, lights the
+      // other end's label (Breathe's words follow WORD_DELAY_MS later).
+      {
+        const T = levelLabelRef.current
+        if (L.settle === 'on') { T.phase = 'exhale'; T.end = null }
+        else {
+          if (T.end === null) { T.end = 'bottom'; T.hi = b; T.lo = b; T.phase = 'inhale' }
+          T.hi = Math.max(T.hi, b)
+          T.lo = Math.min(T.lo, b)
+          if (T.end === 'bottom' && (b >= WORD_END_HIGH || (T.hi - T.lo >= WAKE_STROKE && T.hi - b > CUE_DEADBAND))) {
+            T.end = 'top'; T.hi = b; T.lo = b; T.phase = 'exhale'
+          } else if (T.end === 'top' && (b <= WORD_END_LOW || (T.hi - T.lo >= WAKE_STROKE && b - T.lo > CUE_DEADBAND))) {
+            T.end = 'bottom'; T.hi = b; T.lo = b; T.phase = 'inhale'
+          }
+        }
+      }
       // The breath's turnarounds (deadband), until Sync's pace starts.
       const nowS = now / 1000
       const dt = L.lastT ? Math.min(0.1, nowS - L.lastT) : 0
@@ -1669,8 +1721,15 @@ export default function App() {
           pr.extreme = b
         }
       }
-      // Sync: the pace starts on the user's next inhale (first bell, rings).
-      if (L.id === 'sync' && !L.paceStarted && turned === 'inhale' && now >= L.wordsAt) {
+      // Sync's reveal: on an exhale (a fresh turn down, or already well into
+      // one), its dot, header and resting pace rings fade in together.
+      if (L.id === 'sync' && L.syncIntro === 'wait' && (turned === 'exhale' || (pr.dir === -1 && b >= 0.5))) {
+        L.syncIntro = 'shown'
+        pacePreviewRef.current = true
+        revealLevel(L.index)
+      }
+      // Sync: the pace starts on the inhale after the reveal (first bell, rings).
+      if (L.id === 'sync' && !L.paceStarted && turned === 'inhale' && L.syncIntro === 'shown') {
         L.paceStarted = true
         L.phase = 'exhale'
         L.phaseT = nowS
@@ -1685,6 +1744,11 @@ export default function App() {
           L.phase = ph
           L.phaseT = nowS
           if (ph === 'inhale') L.pacedBreaths++
+          // Sync done: its next Exhale (bell as usual) carries the new round in.
+          if (L.ending === 'waitExhale' && ph === 'exhale') {
+            L.ending = 'outro'
+            beginOutro(exhaleDuration)
+          }
           L.beat++
           setLevelHintBeatS(ph === 'inhale' ? inhaleDuration : exhaleDuration)
           setLevelHintBeat(L.beat)
@@ -1716,7 +1780,8 @@ export default function App() {
         syncRef.current = 0
       }
       // Out of step, the scene drains of color; in step it comes back.
-      const desatTarget = L.paceStarted ? 1 - syncRef.current : 0
+      // (Not during the outro: the world dims instead.)
+      const desatTarget = L.paceStarted && !L.outro ? 1 - syncRef.current : 0
       const desatTau = desatTarget > syncDesatRef.current ? SYNC_DRAIN_S : SYNC_RECOVER_S
       syncDesatRef.current += (desatTarget - syncDesatRef.current) * (1 - Math.exp(-dt / desatTau))
 
@@ -1766,7 +1831,7 @@ export default function App() {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [mode, finishWake, levelLater, startLevel, showLevelWord, fadeLevelWord])
+  }, [mode, finishWake, levelLater, startLevel, revealLevel, beginOutro, showLevelWord, fadeLevelWord])
 
   // "Remember to move the sliders..." after TUTORIAL_REMIND_MS still (Tutorial
   // Parts 1 and 2, Slowing Down's recording).
@@ -1797,9 +1862,11 @@ export default function App() {
           L.levelDone = true
           levelLater(() => startLevel(2), COUNT_NEXT_MS)
         } else if (L.id === 'sync' && L.cycles >= SYNC_CYCLES) {
-          // Sync done: once its last cycle has fallen, back to Breathe.
+          // Sync done: no next set (ghosts or pieces); back to Breathe over
+          // the pace's next Exhale (the Levels loop, beginOutro).
           L.levelDone = true
-          levelLater(() => restartLevelsRef.current?.(), SYNC_NEXT_MS)
+          L.ending = 'waitExhale'
+          countWindDownRef.current = true
         }
       }
       return
@@ -2340,6 +2407,10 @@ export default function App() {
     tutorialRef.current = newTutorialState()
     clearLevelTimers()
     levelRef.current = newLevelState()
+    levelLabelRef.current = newLabelTrack()
+    pacePreviewRef.current = false
+    paceArtOutRef.current = 1
+    countWindDownRef.current = false
     syncRef.current = 0
     syncDesatRef.current = 0
     setLevelIndex(-1)
@@ -2526,6 +2597,10 @@ export default function App() {
     tutorialRef.current = newTutorialState()
     clearLevelTimers()
     levelRef.current = newLevelState()
+    levelLabelRef.current = newLabelTrack()
+    pacePreviewRef.current = false
+    paceArtOutRef.current = 1
+    countWindDownRef.current = false
     setLevelIndex(-1)
     setLevelHint(null)
     setLevelWords(WORDS_OFF)
@@ -2670,7 +2745,7 @@ export default function App() {
         <PaceAudioDriver audioRef={audioRef} getPaceProgress={getPaceProgress} getBellPhase={getBellPhase} />
         {shapeOption === 'd' && <CameraVerticalShift />}
         {shapeOption === 'f' && <CameraVerticalShift lowerWorldUnits={4} />}
-        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
+        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countWindDownRef={countWindDownRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
         {showBackgroundArt && shapeOption === 'b' && <LandscapeB mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} landscapeIndexRef={landscapeIndexRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && shapeOption === 'h' && (
           <BalloonCourseH leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} isBox={mode === 'box'} spawnIntervalRef={spawnIntervalRef}
@@ -2692,7 +2767,7 @@ export default function App() {
         {showBackgroundArt && backgroundOption === 'rings' && <RingParticlesD textColor={palette.textColor} secondaryColor={palette.secondaryColor} tertiaryColor={palette.tertiaryColor} primaryColor={palette.primaryColor} paceProgressRef={ringPaceProgressRef} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} isBoxBreathing={mode === 'box'} boxPhaseRef={boxPhaseRef} boxProgressRef={boxProgressRef} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} />}
         {mode === 'slowing' && !isAmbientArt(shapeOption) && !usesCubeFlow(shapeOption) && <PacedBreathCountStarter gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} onStart={handlePacedCountStart} />}
         {mode === 'slowing' && (isAmbientArt(shapeOption) || usesCubeFlow(shapeOption)) && <PacedPhaseWatcher gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} onPhaseChange={handlePacedPhase} />}
-        {(mode === 'slowing' || tutorialPacedOn) && shapeOption === 'd' && <SlowingDownPaceRingsD gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} gateColor={palette.secondaryColor} emissiveColor={palette.primaryColor} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} />}
+        {(mode === 'slowing' || tutorialPacedOn) && shapeOption === 'd' && <SlowingDownPaceRingsD gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} gateColor={palette.secondaryColor} emissiveColor={palette.primaryColor} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} previewRef={mode === 'levels' ? pacePreviewRef : null} outRef={mode === 'levels' ? paceArtOutRef : null} />}
         {showBackgroundArt && backgroundOption === 'b' && <BackgroundB gateColor={palette.secondaryColor} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} />}
         <EffectComposer>
           <Bloom luminanceThreshold={0.2} luminanceSmoothing={0.9} intensity={1.5} />
@@ -2809,7 +2884,7 @@ export default function App() {
         )}
         {mode === 'levels' && <LevelBadge count={LEVELS.length} index={levelIndex} names={LEVELS.map((l) => l.name)}
           nameVisible={levelNameVisible} top={MODE_CAPTION_TOP + modeLabelLines * MODE_CAPTION_LINE_PX + 12}
-          wordTop={`calc(44% + ${24 - LEVEL_WORD_LIFT_PX}px)`} nameSize={LEVEL_TEXT_SIZE} />}
+          wordTop={`calc(44% + ${24 - LEVEL_WORD_LIFT_PX}px)`} nameSize={LEVEL_NAME_SIZE} wordSize={LEVEL_TEXT_SIZE} />}
         {mode === 'levels' && <LevelWords words={levelWords} top={`calc(44% + ${24 - LEVEL_WORD_LIFT_PX}px)`} size={LEVEL_TEXT_SIZE}
           inhaleText={LEVEL_WORDS.inhale} exhaleText={LEVEL_WORDS.exhale} />}
         {micCheckKey > 0 && <MicCheck statusRef={micCheckStatusRef} onSkip={finishMicCheck}
