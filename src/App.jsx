@@ -185,9 +185,26 @@ function SyncDesatDriver({ effectRef, desatRef }) {
   return null
 }
 
-function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRef, wrapperRef, getLabelPhase, getHoldPhase }) {
+// A CSS cubic-bezier timing function (x1, y1, x2, y2), solved by bisection.
+function cssBezier(x1, y1, x2, y2) {
+  const bz = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t
+  return (x) => {
+    if (x <= 0) return 0
+    if (x >= 1) return 1
+    let lo = 0, hi = 1
+    for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (bz(m, x1, x2) < x) lo = m; else hi = m }
+    return bz((lo + hi) / 2, y1, y2)
+  }
+}
+const CSS_EASE = { 'ease-in': cssBezier(0.42, 0, 1, 1), 'ease-in-out': cssBezier(0.42, 0, 0.58, 1) }
+// Levels: the slider labels light and dim exactly like the big Inhale / Exhale words.
+const LEVEL_LABEL_FADE = { inS: WORD_FADE_IN_S, inEase: 'ease-in', outS: WORD_FADE_OUT_S, outEase: 'ease-in-out' }
+
+function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRef, wrapperRef, getLabelPhase, getHoldPhase, labelFade = null }) {
   // Slider inhale/exhale labels: 0 = tertiary, 1 = text color (the phase to breathe now).
   const labelPRef = useRef({ inhale: 0, exhale: 0 })
+  // labelFade: each label's timed transition { from, to, t0, s, ease } instead of the linear lerp.
+  const labelTRef = useRef({ inhale: null, exhale: null })
   // Box Breathing's "hold" labels: 0 hidden -> 1 shown (lit), same timing as the labels.
   const holdPRef = useRef({ in: 0, out: 0 })
   useFrame((state, delta) => {
@@ -229,8 +246,24 @@ function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRe
       const step = Math.min(delta, 0.1) / LABEL_LERP_S
       for (const key of ['inhale', 'exhale']) {
         const target = phase === key ? 1 : 0
-        lp[key] = target > lp[key] ? Math.min(target, lp[key] + step) : Math.max(target, lp[key] - step)
-        const k = THREE.MathUtils.smoothstep(lp[key], 0, 1)
+        let k
+        if (labelFade) {
+          // Timed like the CSS words: restarted from where it is when the target flips.
+          const now = state.clock.elapsedTime
+          let tr = labelTRef.current[key]
+          if (!tr || tr.to !== target) {
+            const cur = tr ? tr.value : lp[key]
+            const up = target === 1
+            tr = labelTRef.current[key] = { from: cur, to: target, t0: now, s: up ? labelFade.inS : labelFade.outS, ease: CSS_EASE[up ? labelFade.inEase : labelFade.outEase], value: cur }
+          }
+          tr.value = THREE.MathUtils.lerp(tr.from, tr.to, tr.ease((now - tr.t0) / Math.max(0.01, tr.s)))
+          lp[key] = tr.value
+          k = tr.value
+        } else {
+          labelTRef.current[key] = null
+          lp[key] = target > lp[key] ? Math.min(target, lp[key] + step) : Math.max(target, lp[key] - step)
+          k = THREE.MathUtils.smoothstep(lp[key], 0, 1)
+        }
         _labelColor.copy(live.tertiary).lerp(live.text, k)
         wrapperRef.current.style.setProperty(`--${key}-label-color`, '#' + _labelColor.getHexString())
         wrapperRef.current.style.setProperty(`--${key}-label-opacity`, String(THREE.MathUtils.lerp(LABEL_DIM_OPACITY, 1, k)))
@@ -611,8 +644,9 @@ export default function App() {
   const countWindDownRef = useRef(false)
   // Levels: the slider label to light while the user sets their own pace --
   // the end the breath goes to next (same rule as Breathe's words). phase:
-  // 'inhale' | 'exhale'; end: the last end reached ('top' / 'bottom' / null).
-  const newLabelTrack = () => ({ end: null, hi: -Infinity, lo: Infinity, phase: 'inhale' })
+  // 'inhale' | 'exhale' | null (none yet); pending: { phase, at } waiting to
+  // light with its word; end: the last end reached ('top' / 'bottom' / null).
+  const newLabelTrack = () => ({ end: null, hi: -Infinity, lo: Infinity, phase: null, pending: null })
   const levelLabelRef = useRef(newLabelTrack())
   // Timestamp (performance.now()) of the start of the whole Box Breathing
   // session -- stamped once (never reset per-caption/per-phase), shape-
@@ -1684,20 +1718,24 @@ export default function App() {
       }
       // The slider labels (getLabelPhase): the end to breathe toward next.
       // Reaching an end, or turning back from it after a stroke, lights the
-      // other end's label (Breathe's words follow WORD_DELAY_MS later).
+      // other end's label at the moment Breathe's word for it shows:
+      // WORD_DELAY_MS later (in Wake, not before L.wordsAt).
       {
         const T = levelLabelRef.current
-        if (L.settle === 'on') { T.phase = 'exhale'; T.end = null }
+        const at = (delay) => (L.id === 'wake' ? Math.max(now + delay, L.wordsAt) : now + delay)
+        const queue = (phase, delay) => { if (T.pending?.phase !== phase && !(T.pending === null && T.phase === phase)) T.pending = { phase, at: at(delay) } }
+        if (L.settle === 'on') { queue('exhale', 0); T.end = null }
         else {
-          if (T.end === null) { T.end = 'bottom'; T.hi = b; T.lo = b; T.phase = 'inhale' }
+          if (T.end === null) { T.end = 'bottom'; T.hi = b; T.lo = b; queue('inhale', WORD_DELAY_MS) }
           T.hi = Math.max(T.hi, b)
           T.lo = Math.min(T.lo, b)
           if (T.end === 'bottom' && (b >= WORD_END_HIGH || (T.hi - T.lo >= WAKE_STROKE && T.hi - b > CUE_DEADBAND))) {
-            T.end = 'top'; T.hi = b; T.lo = b; T.phase = 'exhale'
+            T.end = 'top'; T.hi = b; T.lo = b; queue('exhale', WORD_DELAY_MS)
           } else if (T.end === 'top' && (b <= WORD_END_LOW || (T.hi - T.lo >= WAKE_STROKE && b - T.lo > CUE_DEADBAND))) {
-            T.end = 'bottom'; T.hi = b; T.lo = b; T.phase = 'inhale'
+            T.end = 'bottom'; T.hi = b; T.lo = b; queue('inhale', WORD_DELAY_MS)
           }
         }
+        if (T.pending && now >= T.pending.at) { T.phase = T.pending.phase; T.pending = null }
       }
       // The breath's turnarounds (deadband), until Sync's pace starts.
       const nowS = now / 1000
@@ -2739,7 +2777,7 @@ export default function App() {
         <color attach="background" args={[palette.background]} />
         <ambientLight intensity={0.4} />
         <directionalLight position={[5, 5, 5]} intensity={1} />
-        <PaletteLerpDriver livePaletteRef={livePaletteRef} paletteLerpRef={paletteLerpRef} paletteCycleIndexRef={paletteCycleIndexRef} wrapperRef={wrapperRef} getLabelPhase={getLabelPhase} getHoldPhase={getHoldPhase} />
+        <PaletteLerpDriver livePaletteRef={livePaletteRef} paletteLerpRef={paletteLerpRef} paletteCycleIndexRef={paletteCycleIndexRef} wrapperRef={wrapperRef} getLabelPhase={getLabelPhase} getHoldPhase={getHoldPhase} labelFade={mode === 'levels' ? LEVEL_LABEL_FADE : null} />
         <PaceAudioDriver audioRef={audioRef} getPaceProgress={getPaceProgress} getBellPhase={getBellPhase} />
         {shapeOption === 'd' && <CameraVerticalShift />}
         {shapeOption === 'f' && <CameraVerticalShift lowerWorldUnits={4} />}

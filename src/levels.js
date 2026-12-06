@@ -96,6 +96,8 @@ export const CUE_DEADBAND = 0.08       // inhale-start detection for the cue's b
 // back toward Inhale at CUE_FLIP_LOW (the slider comet's next run starts then).
 export const CUE_FLIP_HIGH = 0.95
 export const CUE_FLIP_LOW = 0.05
-// Touch / Tilt cue streams: the two directions crossfade over this as the cue flips.
+// Touch / Tilt cue streams: as the cue flips, the old direction fades out over
+// CUE_SWAP_S, the cue rests CUE_GAP_S, then the new one fades in over CUE_SWAP_S.
 export const CUE_SWAP_S = 0.75
+export const CUE_GAP_S = 1
 export const TILT_MOVE_DEG = 4         // Tilt: a change this big counts as moving (hides the cue)

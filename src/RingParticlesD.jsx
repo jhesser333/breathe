@@ -51,6 +51,11 @@ const NO_ATTRACT_CUTOFF = 1e6     // sentinel uAttractCutoff value meaning "no c
 const SPARKLE_SIZE = 60   // half the Morph's particles (120)
 const SPARKLE_SIZE_SPREAD = 1
 const SPARKLE_RATE_RAMP_UP_FRACTION = 0.3    // reaches max spawn rate at 30% of the way to full inhale
+// Inhale sparkles drift inward (toward the ring's center); exhale opens with a
+// burst of outward ones for EXHALE_BURST_S, then nothing until the next inhale.
+const EXHALE_BURST_S = 1
+const EXHALE_BURST_SPEED_MULT = 0.5   // the burst's straight-line outward drift, slowed to about today's travel
+const INWARD_MAX_FRAC = 0.8           // an inward sparkle never travels past this fraction of its distance to the center
 
 const SHOW_INFLOW_OUTFLOW = false   // temporarily hidden so Sparkle + the inhale ring can be tuned in isolation -- flip back to true when done
 
@@ -76,6 +81,7 @@ attribute float aSpawnTime;
 attribute float aLifetime;
 attribute float aSeed;
 attribute float aOutwardSpeed;
+attribute float aDir;
 attribute vec3 aColor;
 uniform float uTime;
 uniform float uSize;
@@ -110,8 +116,13 @@ void main() {
   // age and is identical to the old formula.
   float freezeAge = clamp(uAttractCutoff - aSpawnTime, 0.0, age);
   float outward = aOutwardSpeed * age * exp(-uAttract * freezeAge);
+  // Inward (aDir < 0, inhale): eases in toward the center, as far as an
+  // outward sparkle peaks (speed / (attract * e)), never past INWARD_MAX_FRAC
+  // of the way to the center.
+  float inwardReach = min(aOutwardSpeed / (uAttract * 2.71828), ${INWARD_MAX_FRAC.toFixed(2)} * radialLen);
+  float inward = inwardReach * (1.0 - (1.0 - lifeT) * (1.0 - lifeT));
 
-  vec3 displaced = vec3(position.xy + dirXY * outward, position.z);
+  vec3 displaced = vec3(position.xy + dirXY * (aDir > 0.0 ? outward : -inward), position.z);
 
   vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
   gl_PointSize = uSize * (1.0 + aSeed * uSizeSpread) * envelope / -mvPosition.z;
@@ -276,6 +287,7 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
     const spawnTimes = new Float32Array(SPARKLE_PARTICLE_COUNT)
     const lifetimes = new Float32Array(SPARKLE_PARTICLE_COUNT)
     const outwardSpeeds = new Float32Array(SPARKLE_PARTICLE_COUNT)
+    const dirs = new Float32Array(SPARKLE_PARTICLE_COUNT).fill(1)
     const colors = new Float32Array(SPARKLE_PARTICLE_COUNT * 3)
     for (let i = 0; i < SPARKLE_PARTICLE_COUNT; i++) {
       seeds[i] = Math.random()
@@ -290,11 +302,13 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
     const colorAttr = new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage)
     const spawnTimeAttr = new THREE.BufferAttribute(spawnTimes, 1).setUsage(THREE.DynamicDrawUsage)
     const lifetimeAttr = new THREE.BufferAttribute(lifetimes, 1).setUsage(THREE.DynamicDrawUsage)
+    const dirAttr = new THREE.BufferAttribute(dirs, 1).setUsage(THREE.DynamicDrawUsage)
     geometry.setAttribute('aOutwardSpeed', outwardSpeedAttr)
+    geometry.setAttribute('aDir', dirAttr)
     geometry.setAttribute('aColor', colorAttr)
     geometry.setAttribute('aSpawnTime', spawnTimeAttr)
     geometry.setAttribute('aLifetime', lifetimeAttr)
-    return { geometry, outwardSpeedAttr, colorAttr, spawnTimeAttr, lifetimeAttr }
+    return { geometry, outwardSpeedAttr, dirAttr, colorAttr, spawnTimeAttr, lifetimeAttr }
   }, [])
 
   const sparkleMaterial = useMemo(() => new THREE.ShaderMaterial({
@@ -448,13 +462,29 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
     // inhale, reaching max at SPARKLE_RATE_RAMP_UP_FRACTION of the way to
     // full inhale and holding there (through Box Breathing's Hold-in), then
     // stops the instant the exhale side begins.
+    // Phase timer (also used by Inflow/Outflow below). Every mode freezes
+    // Sparkle's pull the instant the exhale side begins (see
+    // SPARKLE_VERTEX_SHADER's freezeAge), so outward particles keep drifting
+    // outward instead of curling back; reset on the next inhale.
+    if (phase !== prevPhaseRef.current) {
+      prevPhaseRef.current = phase
+      phaseElapsedRef.current = 0
+      attractCutoffTimeRef.current = phase === 'exhale' ? now : NO_ATTRACT_CUTOFF
+    } else {
+      phaseElapsedRef.current += delta
+    }
+
+    // Inhale: inward sparkles at the ramped rate. Exhale: an outward burst for
+    // its first EXHALE_BURST_S (only after a real flip, not at rest), then none.
     let spawnRate
+    let spawnDir = -1
     if (phase === 'inhale') {
       const rampT = THREE.MathUtils.clamp(bp / SPARKLE_RATE_RAMP_UP_FRACTION, 0, 1)
       spawnRate = THREE.MathUtils.lerp(0, MAX_SPAWN_RATE, rampT)
+    } else if (active && phaseElapsedRef.current < EXHALE_BURST_S) {
+      spawnRate = MAX_SPAWN_RATE
+      spawnDir = 1
     } else {
-      // Every mode (was Box Breathing only): spawning stops the instant the
-      // exhale side begins, instead of ramping down.
       spawnRate = 0
     }
 
@@ -464,7 +494,7 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
     if (toSpawn > 0) {
       spawnAccumulatorRef.current -= toSpawn
       toSpawn = Math.min(toSpawn, MAX_SPAWN_PER_FRAME)
-      const { outwardSpeedAttr, colorAttr, spawnTimeAttr, lifetimeAttr } = sparkleAttrs
+      const { outwardSpeedAttr, dirAttr, colorAttr, spawnTimeAttr, lifetimeAttr } = sparkleAttrs
       // Birth-color source pair: always primary/tertiary, in every mode and
       // phase. Baked into aColor per-particle below (not a live uniform
       // blend) so a particle keeps the color it was born with.
@@ -480,7 +510,8 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
         // most sparkles stay subtle, a few pop out much further. Scaled down
         // from the original 0.12/1.3 in lockstep with SPARKLE_ATTRACT_RATE
         // (see its comment).
-        outwardSpeedAttr.array[idx] = THREE.MathUtils.lerp(0.03, 0.325, Math.random() ** 2.2)
+        outwardSpeedAttr.array[idx] = THREE.MathUtils.lerp(0.03, 0.325, Math.random() ** 2.2) * (spawnDir > 0 ? EXHALE_BURST_SPEED_MULT : 1)
+        dirAttr.array[idx] = spawnDir
         birthColor.copy(birthColorA).lerp(birthColorB, Math.random())
         colorAttr.array[idx * 3] = birthColor.r
         colorAttr.array[idx * 3 + 1] = birthColor.g
@@ -489,24 +520,12 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
       spawnTimeAttr.needsUpdate = true
       lifetimeAttr.needsUpdate = true
       outwardSpeedAttr.needsUpdate = true
+      dirAttr.needsUpdate = true
       colorAttr.needsUpdate = true
     }
     sparkleMaterial.uniforms.uTime.value = now
     sparkleMaterial.uniforms.uAttractCutoff.value = attractCutoffTimeRef.current
 
-    // Fixed-window timer for Inflow/Outflow below, also used to gate
-    // Sparkle's global fade.
-    if (phase !== prevPhaseRef.current) {
-      prevPhaseRef.current = phase
-      phaseElapsedRef.current = 0
-      // Every mode freezes Sparkle's inward pull the instant the exhale side
-      // begins (see SPARKLE_VERTEX_SHADER's freezeAge), so already-alive
-      // particles keep drifting outward instead of curling back. Reset on the
-      // next inhale so fresh spawns decay normally again.
-      attractCutoffTimeRef.current = phase === 'exhale' ? now : NO_ATTRACT_CUTOFF
-    } else {
-      phaseElapsedRef.current += delta
-    }
 
     // Experiment: no longer applying an extra global fade-out as Outflow
     // begins (or fade-in as Inflow begins) -- uGlobalFade stays at its

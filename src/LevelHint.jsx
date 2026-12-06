@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { OUTLINE_SHADOW } from './TutorialText'
-import { CUE_SWAP_S } from './levels'
+import { CUE_SWAP_S, CUE_GAP_S } from './levels'
 
 // Levels mode: in-world cues instead of instructions.
 //   LevelHint  -- the "do this" cue for Touch the Screen and Tilt Your Phone
@@ -17,35 +17,37 @@ const GLOW = 'rgba(var(--live-primary-rgb, 141, 177, 161), 0.5)'
 // icon on one STREAM_S loop, each STREAM_S / STREAM_COPIES behind the next
 // (negative delays, so the stream is already full whenever it shows). Each
 // copy fades itself in and out inside its loop, so the stream never has to
-// finish: both directions stay mounted and crossfade (CUE_SWAP_S) the moment
-// the direction changes, and the whole cue fades with the schedule.
+// finish: both directions stay mounted. When the direction changes, the old
+// stream fades all the way out (CUE_SWAP_S), the cue rests CUE_GAP_S, then the
+// new one fades in; the whole cue fades with the schedule.
 const STREAM_S = 6
 const STREAM_COPIES = 3
-const PARADE_RISE_PX = 150   // Tilt: each phone drifts this far over its loop (up for 'up', down for 'down')
+// Touch: inhale (press) ripples gather in, big to small; exhale (lift) spread out.
+// Tilt: the phones tip in place, pivoting on their bottom edge.
 const css = `
 @keyframes level-ripple-up {
-  0% { transform: scale(0.5); opacity: 0; }
-  20% { opacity: 0.9; }
-  55% { opacity: 0.9; }
-  100% { transform: scale(1.4); opacity: 0; }
-}
-@keyframes level-ripple-down {
   0% { transform: scale(1.4); opacity: 0; }
   20% { opacity: 0.9; }
   55% { opacity: 0.9; }
   100% { transform: scale(0.5); opacity: 0; }
 }
+@keyframes level-ripple-down {
+  0% { transform: scale(0.5); opacity: 0; }
+  20% { opacity: 0.9; }
+  55% { opacity: 0.9; }
+  100% { transform: scale(1.4); opacity: 0; }
+}
 @keyframes level-parade-up {
-  0% { transform: translateY(${PARADE_RISE_PX / 2}px) perspective(480px) rotateX(70deg); opacity: 0; }
+  0% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
   20% { opacity: 1; }
   80% { opacity: 1; }
-  100% { transform: translateY(${-PARADE_RISE_PX / 2}px) perspective(480px) rotateX(0deg); opacity: 0; }
+  100% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
 }
 @keyframes level-parade-down {
-  0% { transform: translateY(${-PARADE_RISE_PX / 2}px) perspective(480px) rotateX(0deg); opacity: 0; }
+  0% { transform: perspective(480px) rotateX(0deg); opacity: 0; }
   20% { opacity: 1; }
   80% { opacity: 1; }
-  100% { transform: translateY(${PARADE_RISE_PX / 2}px) perspective(480px) rotateX(70deg); opacity: 0; }
+  100% { transform: perspective(480px) rotateX(70deg); opacity: 0; }
 }
 `
 
@@ -71,7 +73,7 @@ function RingBody({ animation }) {
 }
 
 // A phone rocking from flat (foreshortened) up to facing you (inhale), or back
-// down (exhale), while it drifts along the parade. The perspective is part of
+// down (exhale), pivoting on its bottom edge. The perspective is part of
 // the transform itself (not the parent's), so the reclined pose looks the same
 // at both ends of every loop.
 function PhoneBody({ animation }) {
@@ -88,14 +90,16 @@ function PhoneBody({ animation }) {
   )
 }
 
-// One direction's stream: the copies, evenly staggered.
-function Stream({ kind, which, shown }) {
+// One direction's stream: the copies, evenly staggered. delayIn: fading in
+// after the other stream's fade-out and the rest (a swap), not at once.
+function Stream({ kind, which, shown, delayIn }) {
   const Body = kind === 'touch' ? RingBody : PhoneBody
   const name = kind === 'touch' ? `level-ripple-${which}` : `level-parade-${which}`
   return (
     <div style={{
       position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      opacity: shown ? 1 : 0, transition: `opacity ${CUE_SWAP_S}s ease-in-out`,
+      opacity: shown ? 1 : 0,
+      transition: `opacity ${CUE_SWAP_S}s ease-in-out ${shown && delayIn ? CUE_SWAP_S + CUE_GAP_S : 0}s`,
     }}>
       {Array.from({ length: STREAM_COPIES }, (_, i) => (
         <Body key={i} animation={`${name} ${STREAM_S}s ease-in-out ${(-i * STREAM_S) / STREAM_COPIES}s infinite`} />
@@ -117,18 +121,24 @@ export function useLoopLatch(dir) {
 }
 
 export function LevelHint({ kind, dir, opacity = 1, bottom }) {
+  // A swap (one direction straight to the other) waits for the old stream to
+  // fade out and the rest; showing from hidden fades in at once.
+  const prevDirRef = useRef(dir)
+  const swapRef = useRef(false)
+  if (dir !== prevDirRef.current) {
+    swapRef.current = prevDirRef.current !== null && dir !== null
+    prevDirRef.current = dir
+  }
   if (kind !== 'touch' && kind !== 'tilt') return null
-  // Tilt: room for the parade's travel.
-  const h = kind === 'tilt' ? BOX + PARADE_RISE_PX : BOX
   return (
     <div style={{
       position: 'absolute', bottom, left: '50%', transform: 'translate(-50%, 50%)',
-      width: BOX, height: h, pointerEvents: 'none', zIndex: 99,
+      width: BOX, height: BOX, pointerEvents: 'none', zIndex: 99,
       opacity: dir ? opacity : 0, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
     }}>
       <style>{css}</style>
-      <Stream kind={kind} which="up" shown={dir === 'up'} />
-      <Stream kind={kind} which="down" shown={dir === 'down'} />
+      <Stream kind={kind} which="up" shown={dir === 'up'} delayIn={swapRef.current} />
+      <Stream kind={kind} which="down" shown={dir === 'down'} delayIn={swapRef.current} />
     </div>
   )
 }
