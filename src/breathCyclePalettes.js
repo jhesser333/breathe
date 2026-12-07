@@ -1,5 +1,6 @@
 import { PALETTES } from './palettes'
 
+// Kept in storage but not in the rotation below.
 export const BURNT_SIENNA = {
   tertiaryColor: '#676078',
   primaryColor: '#b35642',
@@ -34,7 +35,6 @@ export const YELLOW_OCHRE = {
   textColor: '#e3d299',
 }
 
-// Kept in storage but not in the rotation below.
 export const LIGHT_BLUE = {
   tertiaryColor: '#305173',
   primaryColor: '#358aff',
@@ -52,4 +52,4 @@ export const RUST_ORANGE = {
   textColor: '#fada92',
 }
 
-export const BREATH_CYCLE_PALETTES = [PALETTES.teal, BURNT_SIENNA, PINK]
+export const BREATH_CYCLE_PALETTES = [PALETTES.teal, PINK, LIGHT_BLUE]

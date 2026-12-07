@@ -11,10 +11,10 @@ export const LEVELS = [
 // Touch / Tilt cue: its center sits this far above the slider box's bottom
 // (box px from the top = 80, in the gap between the tracks; see LevelHint).
 export const HINT_GAP_BOTTOM = 212   // 136 + ~2 cm (76 CSS px) higher
-export const WAKE_BREATHS = 3          // breaths to wake the world (Blow on the Mic: the mic check's 3 blows)
+export const WAKE_BREATHS = 2          // breaths to wake the world (Blow on the Mic: the mic check's own blows)
 export const WAKE_CUE_BREATHS = 3     // Inhale/Exhale words at full for this many breaths...
 export const WAKE_WORD_FADE_STEP = 0.25 // ...then each breath's words this much fainter (0.75, 0.5, 0.25)
-export const WAKE_LEVEL_BREATHS = 6    // Breathe ends after this many breaths (the bloom is done after WAKE_BREATHS)
+export const WAKE_LEVEL_BREATHS = 5    // Breathe ends after this many breaths (the bloom is done after WAKE_BREATHS)
 // The words (Breathe; Sync uses the fades): a word is triggered when the breath
 // reaches the end (WORD_END_HIGH / LOW) or turns back from it, shows
 // WORD_DELAY_MS later, eases in over WORD_FADE_IN_S, and once in and the
@@ -77,8 +77,11 @@ export const SYNC_ART_FADE_S = 1.5
 // starts OUTRO_END_EARLY_MS before it ends (so no Inhale bell rings), in the
 // next palette and sound group, and its breaths bloom it again. (In Levels the
 // palette and sound change only there, not every 5 breaths.)
-export const SYNC_CYCLES = 3
+export const SYNC_CYCLES = 2
 export const OUTRO_END_EARLY_MS = 100
+// Each new round moves to the next art (Levels always starts on the first);
+// the palette changes only when the cycle comes back to the first art.
+export const LEVEL_ART_CYCLE = ['d', 'b', 'f']   // Morphing Sphere, Morphing Cube, Hot Air Balloon
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots

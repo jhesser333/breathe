@@ -59,7 +59,7 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge, LevelWords } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_BREATHE_STEP, CUE_RETURN_BREATHS, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_ART_FADE_S, OUTRO_END_EARLY_MS,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_BREATHE_STEP, CUE_RETURN_BREATHS, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_ART_FADE_S, OUTRO_END_EARLY_MS, LEVEL_ART_CYCLE,
   PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
   SYNC_WORD_BREATHS, SYNC_WORD_SHOW_FRAC, WAKE_WORD_FADE_STEP, WAKE_LEVEL_BREATHS, WORD_END_HIGH, WORD_END_LOW, WORD_DELAY_MS, WORD_FADE_IN_S, WORD_FADE_OUT_S,
 } from './levels'
@@ -404,7 +404,10 @@ export default function App() {
     if (saved === 'e' || saved === 'j') saved = 'd'
     return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].includes(saved) ? saved : 'a'
   })
-  const shapeOption = shipSelected ? 'j' : savedShape
+  // Levels cycles its own art, one per round (LEVEL_ART_CYCLE; finishOutro).
+  const [levelArt, setLevelArt] = useState(LEVEL_ART_CYCLE[0])
+  const levelRoundRef = useRef(0)
+  const shapeOption = shipSelected ? 'j' : mode === 'levels' ? levelArt : savedShape
   // Control Options (sliderLayout key kept): 'diagonal' = Double Sliders,
   // 'single' / 'touch' / 'tilt' drive the Diagonal sliders' thumbs
   // (useBreathControl). 'vertical' is hidden: move anyone on it to 'diagonal'.
@@ -1533,13 +1536,15 @@ export default function App() {
   // pace and count stop, the world goes back to the Morph alone, and Breathe
   // starts over (name, words and cue as the first time), blooming into the
   // next palette and sound group.
+  const nextLevelArt = () => LEVEL_ART_CYCLE[(levelRoundRef.current + 1) % LEVEL_ART_CYCLE.length]
   const beginOutro = useCallback((d) => {
     const L = levelRef.current
     if (L.id !== 'sync' || L.outro) return
     const now = performance.now()
     L.outro = { at: now, s: d }
     L.redim = { from: livePaletteRef.current.background.clone(), at: now, s: d }
-    startPaletteLerpTo((L.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length, null, d, true)
+    // The palette changes only when the art cycle comes back to its first art.
+    if (nextLevelArt() === LEVEL_ART_CYCLE[0]) startPaletteLerpTo((L.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length, null, d, true)
     audioRef.current.setMasterLevel(0, d)
     fadeLevelWord('inhale')
     fadeLevelWord('exhale')
@@ -1565,7 +1570,12 @@ export default function App() {
     audioRef.current.setCycle(audioGroupIndexRef.current, 0)
     const L = newLevelState()
     L.settle = 'off'   // Tilt's Exhale-first step is for the session's start only
-    L.paletteIndex = (old.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length
+    // The next art, swapped in while the world is dim and the Morph alone.
+    const art = nextLevelArt()
+    levelRoundRef.current += 1
+    shapeRef.current = art
+    setLevelArt(art)
+    L.paletteIndex = art === LEVEL_ART_CYCLE[0] ? (old.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length : old.paletteIndex
     L.redim = old.redim   // (all but done: Wake listens once it is)
     levelRef.current = L
     startLevel(0)
@@ -2396,6 +2406,7 @@ export default function App() {
     if (m === 'ship') m = 'tutorial'
     // Start/Restart taps: unlock and (re)start the breath audio.
     audioGroupIndexRef.current = 0
+    if (m === 'levels') { levelRoundRef.current = 0; shapeRef.current = LEVEL_ART_CYCLE[0]; setLevelArt(LEVEL_ART_CYCLE[0]) }
     // Tilt Your Phone: ask for motion access inside this tap (iOS).
     const tiltControl = sliderLayout === 'tilt'
     // (Failures are cleared first, so a stale one doesn't skip the mic check.)
@@ -2541,6 +2552,9 @@ export default function App() {
       setTutorialAtTop(false)
       setTutorialOpacity(null)
       livePaletteRef.current.background.set(WAKE_DIM_BG)
+      levelRoundRef.current = 0
+      shapeRef.current = LEVEL_ART_CYCLE[0]
+      setLevelArt(LEVEL_ART_CYCLE[0])
       revealScene()
       startLevel(0)
     } else if (m === 'tutorial' && shapeRef.current === 'j') {

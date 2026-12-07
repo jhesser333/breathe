@@ -38,11 +38,11 @@ When behavior changes, update the matching doc (and this file only if the overvi
 - **The right slider drives everything.** App exposes it as `breathRef` (`1 − rightVal`, 0 exhale → 1 inhale) and `breathRawRef`, passed wherever "left slider" used to go. The left slider only drives the slider audio pair. Left slider starts at 0, right at 1 (Exhale).
 - **Slider-driven values ease in and out**: Morphs smoothstep the breath value once per frame and build every lerp on that. Detectors that read input (breath-cycle detection) use the raw value.
 - Slider values are refs, not state; updates happen in `useFrame`.
-- **5-breath cycle**: every 5 counted breaths the palette (`BREATH_CYCLE_PALETTES`: Teal, Burnt Sienna, Pink) and the slider audio group change. Menus stay on the fixed Teal Palette.
+- **5-breath cycle**: every 5 counted breaths the palette (`BREATH_CYCLE_PALETTES`: Teal, Pink, Light Blue) and the slider audio group change. Menus stay on the fixed Teal Palette.
 - **Palette naming**: `primaryColor` / `secondaryColor` / `tertiaryColor` (scene), `background`, `textColor` / `headerColor` / `subheaderColor` (UI).
 
 ## Modes (picker order)
-- **Guided Breathing: Levels** (`'levels'`, default) — learn by playing: Breathe, Count, Sync (6-6 pace, 3 cycles), then back to Breathe in the next palette; no cover screens or Continue.
+- **Guided Breathing: Levels** (`'levels'`, default) — learn by playing: Breathe, Count, Sync (6-6 pace, 2 cycles), then back to Breathe with the next art (Sphere → Cube → Hot Air Balloon; the palette steps when it's back at the Sphere); no cover screens or Continue.
 - **Guided Breathing: Tutorial** (`'tutorial'`) — 3 parts with Continue: slider practice, 5-breath counting, then a paced 6-6 start.
 - **Guided Breathing: Box Breathing** (`'box'`) — Inhale, Hold, Exhale, Hold; 6 s each, 4 counts.
 - **Guided Breathing: Slowing Down** (`'slowing'`) — records the user's pace, then ramps it to the target pace (6-6 default, 5-5, 4-6) over 60 s.
