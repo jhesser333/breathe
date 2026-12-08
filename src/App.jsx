@@ -38,7 +38,7 @@ import BackgroundB from './BackgroundB'
 import BackgroundRingsD, { computePhaseDurations } from './BackgroundRingsD'
 import RingParticlesD from './RingParticlesD'
 import SlowingDownPaceRingsD from './SlowingDownPaceRingsD'
-import CameraVerticalShift from './CameraVerticalShift'
+import CameraRig from './CameraRig'
 import StarFieldE from './StarFieldE'
 import TutorialText from './TutorialText'
 import SlowingDownController from './SlowingDownController'
@@ -139,14 +139,16 @@ const usesScreens = (m) => m === 'tutorial' || m === 'box' || m === 'slowing'
 // Per-shape camera placement. Each art option is framed independently -- omitting
 // `rotation` lets R3F apply its default look-at-origin, which gives the ~35deg
 // downward tilt Options A/B/C were designed around; an explicit rotation opts out
-// of that for a level view. Option D additionally gets CameraVerticalShift.
+// of that for a level view. `crop` turns on CameraVerticalShift's crop (its value is
+// lowerWorldUnits). CameraRig applies these and glides between them when the art
+// changes in place (Levels' art cycle).
 const CAMERA_BY_SHAPE = {
   a: { position: [0, 3.5, 5], fov: 50 },
   b: { position: [0, 3.5, 5], fov: 50 },
   c: { position: [0, 3.5, 5], fov: 50 },
-  d: { position: [0, 0, 12], rotation: [0, 0, 0], fov: 50 },
+  d: { position: [0, 0, 12], rotation: [0, 0, 0], fov: 50, crop: 0 },
   e: { position: [0, 0, 5], rotation: [0, 0, 0], fov: 50 },
-  f: { position: [0, 0, 12], rotation: [0, 0, 0], fov: 135 },  // Sphere Morph's (d) placement, wider fov
+  f: { position: [0, 0, 12], rotation: [0, 0, 0], fov: 135, crop: 4 },  // Sphere Morph's (d) placement, wider fov
   g: { position: [0, 7, 10], fov: 50 },   // the cube's (b) look-at-origin angle, twice as far back
   h: { position: [0, 7, 10], fov: 50 },   // the Paper Airplane's camera
   j: { position: [0, 3.5, 5], fov: 50 },  // the Morphing Cube's camera
@@ -2792,8 +2794,7 @@ export default function App() {
         <directionalLight position={[5, 5, 5]} intensity={1} />
         <PaletteLerpDriver livePaletteRef={livePaletteRef} paletteLerpRef={paletteLerpRef} paletteCycleIndexRef={paletteCycleIndexRef} wrapperRef={wrapperRef} getLabelPhase={getLabelPhase} getHoldPhase={getHoldPhase} labelFade={mode === 'levels' ? LEVEL_LABEL_FADE : null} />
         <PaceAudioDriver audioRef={audioRef} getPaceProgress={getPaceProgress} getBellPhase={getBellPhase} />
-        {shapeOption === 'd' && <CameraVerticalShift />}
-        {shapeOption === 'f' && <CameraVerticalShift lowerWorldUnits={4} />}
+        <CameraRig config={CAMERA_BY_SHAPE[shapeOption] || DEFAULT_CAMERA} />
         {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countWindDownRef={countWindDownRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
         {showBackgroundArt && shapeOption === 'b' && <LandscapeB mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} landscapeIndexRef={landscapeIndexRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && shapeOption === 'h' && (

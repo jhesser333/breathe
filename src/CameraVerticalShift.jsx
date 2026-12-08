@@ -13,6 +13,16 @@ const EXTRA_HEIGHT_FRACTION = 0.6  // how much taller the virtual frame is than 
 const SHIFT_FRACTION = 0.65        // how much of that headroom to use (0 = centered/no shift, 1 = maximum downward crop)
 const EXTRA_SHIFT_PX = 24          // additional fixed rise in CSS px (~1/4 inch) on top of SHIFT_FRACTION
 
+// The crop's virtual frame for a camera at depth z with this fov: the full
+// (taller) frame height and the downward offset of the visible window, in px.
+export function verticalShiftCrop(size, z, fov, lowerWorldUnits = 0) {
+  const fullHeight = size.height * (1 + EXTRA_HEIGHT_FRACTION)
+  const extra = fullHeight - size.height
+  const pxPerUnit = fullHeight / (2 * Math.abs(z) * Math.tan(THREE.MathUtils.degToRad(fov) / 2))
+  const yOffset = THREE.MathUtils.clamp(extra * SHIFT_FRACTION + EXTRA_SHIFT_PX - lowerWorldUnits * pxPerUnit, 0, extra)
+  return { fullHeight, yOffset }
+}
+
 // lowerWorldUnits: shifts the crop back up so the z=0 plane appears this many
 // world units lower on screen than the default crop (exact for objects at z=0).
 export default function CameraVerticalShift({ lowerWorldUnits = 0 }) {
@@ -20,10 +30,7 @@ export default function CameraVerticalShift({ lowerWorldUnits = 0 }) {
 
   useEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera)) return
-    const fullHeight = size.height * (1 + EXTRA_HEIGHT_FRACTION)
-    const extra = fullHeight - size.height
-    const pxPerUnit = fullHeight / (2 * Math.abs(camera.position.z) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))
-    const yOffset = THREE.MathUtils.clamp(extra * SHIFT_FRACTION + EXTRA_SHIFT_PX - lowerWorldUnits * pxPerUnit, 0, extra)
+    const { fullHeight, yOffset } = verticalShiftCrop(size, camera.position.z, camera.fov, lowerWorldUnits)
     camera.setViewOffset(size.width, fullHeight, 0, yOffset, size.width, size.height)
     camera.updateProjectionMatrix()
     return () => {
