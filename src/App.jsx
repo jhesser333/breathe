@@ -1444,6 +1444,9 @@ export default function App() {
     // A new round (beginOutro / finishOutro): the palette it blooms into, and
     // the dim-down { from, at, s } (Sync's last Exhale) before Wake listens.
     paletteIndex: 0, redim: null,
+    // A new palette's starting colors { tertiary, primary, secondary, text }:
+    // Wake lerps them to the palette with its bloom (L.p), then clears it.
+    palFrom: null,
     // Sync: its reveal ('wait' for an exhale -> 'shown'), its end ('waitExhale'
     // for the pace's next Exhale bell), and the outro { at, s } under way.
     syncIntro: null, ending: null, outro: null,
@@ -1558,8 +1561,7 @@ export default function App() {
     const now = performance.now()
     L.outro = { at: now, s: d }
     L.redim = { from: livePaletteRef.current.background.clone(), at: now, s: d }
-    // The palette changes only when the art cycle comes back to its first art.
-    if (nextLevelArt() === LEVEL_ART_CYCLE[0]) startPaletteLerpTo((L.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length, null, d, true)
+    // (The palette, when it changes, lerps during the next Wake: finishOutro.)
     audioRef.current.setMasterLevel(0, d)
     fadeLevelWord('inhale')
     fadeLevelWord('exhale')
@@ -1593,6 +1595,10 @@ export default function App() {
     setLevelArt(art)
     L.paletteIndex = art === LEVEL_ART_CYCLE[0] ? (old.paletteIndex + 1) % BREATH_CYCLE_PALETTES.length : old.paletteIndex
     L.redim = old.redim   // (all but done: Wake listens once it is)
+    if (L.paletteIndex !== old.paletteIndex) {
+      const live = livePaletteRef.current
+      L.palFrom = { tertiary: live.tertiary.clone(), primary: live.primary.clone(), secondary: live.secondary.clone(), text: live.text.clone() }
+    }
     levelRef.current = L
     startLevel(0)
   }, [clearLevelTimers, startLevel])
@@ -1738,6 +1744,16 @@ export default function App() {
         if (!redimming && (!paletteLerpRef.current || paletteLerpRef.current.skipBackground)) {
           full.set(BREATH_CYCLE_PALETTES[L.paletteIndex].background)
           livePaletteRef.current.background.lerpColors(dim, full, L.p)
+        }
+        // A new palette blooms in with the background (finishOutro's palFrom).
+        if (L.palFrom) {
+          const to = BREATH_CYCLE_PALETTES[L.paletteIndex]
+          const live = livePaletteRef.current
+          live.tertiary.lerpColors(L.palFrom.tertiary, full.set(to.tertiaryColor), L.p)
+          live.primary.lerpColors(L.palFrom.primary, full.set(to.primaryColor), L.p)
+          live.secondary.lerpColors(L.palFrom.secondary, full.set(to.secondaryColor), L.p)
+          live.text.lerpColors(L.palFrom.text, full.set(to.textColor), L.p)
+          if (L.p >= 1) { paletteCycleIndexRef.current = L.paletteIndex; L.palFrom = null }
         }
       }
       // The slider labels (getLabelPhase): the end to breathe toward next.

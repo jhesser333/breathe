@@ -3,26 +3,49 @@ import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { makeTetraGeometry } from './breathCountB'
 
-// Shape F (Hot Air Balloon) only: 5-breath count pieces inside the balloon
-// envelope. Same counting engine as the cube's (breathCountB.jsx: deadband
-// breath tracker, grow-in, shrink after 5, palette change, count events,
-// material), with its own 7 sets fitted to the envelope's Inhale ellipsoid.
+// Shape F (Hot Air Balloon) only: 5-breath count pieces hanging below the
+// basket. Same counting engine as the cube's (breathCountB.jsx: deadband
+// breath tracker, palette change, count events, material), with its own 7
+// sets fitted to the envelope's Inhale ellipsoid (so they'd fit inside it),
+// shown the Morphing Sphere's way (MorphC): faint ghosts of the pieces to
+// come, a flash as each is counted, and a tumbling fall after the 5th.
 //
-// Layouts are made in world units at full Inhale, relative to the envelope's
-// center. MorphF scales the count group so its local units are those world
-// units at Inhale; the pieces travel with the balloon and squash/stretch with
-// the envelope at Exhale.
+// Layouts are in world units, relative to the count group's center. MorphF
+// moves that group (scale 1, not parented to the balloon) to hang below the
+// basket and passes its y to update(), so falling pieces leave it behind.
 
 export const COUNT = 5
 const FIT_MARGIN = 0.02                  // fraction of the envelope kept clear
 const GROW_START = 0.25
 const LOCK_AT = 0.98
-const SHRINK_S = 1
-const SHRINK_STAGGER_S = 0.25
 const REVERSAL_DEADBAND = 0.08
-const USER_APPEAR_S = 1
 const MAX_ALPHA = 0.5
 const EMISSIVE = 4
+// Appear (MorphC's flash): from its ghost up to opacity 1 over UP, held for
+// HOLD, then eased down to its max alpha over DOWN; the glow rises from the
+// ghost's to EMISSIVE over UP.
+const APPEAR_FLASH_UP_S = 0.4
+const APPEAR_FLASH_HOLD_S = 0.5
+const APPEAR_FLASH_DOWN_S = 1.2
+const SPIN_EASE_IN_S = 0.5               // a counted piece's spin eases up from still
+// Ghosts (slider-driven counting): the active set's pieces still to come,
+// faint, the next one pulsing; they fade in as the set activates and as
+// counting starts / stops. Hidden while winding down (shown while held).
+const GHOST_ALPHA = 0.12                 // x the piece's max alpha
+const GHOST_EMISSIVE = 0.25              // x EMISSIVE
+const GHOST_PULSE_GAIN = 1.2             // the next piece rises to GHOST_ALPHA x (1 + this)
+const GHOST_PULSE_S = 2.4
+const GHOST_FADE_S = 1.5
+// Fall (MorphC's): after breath 5's Exhale starts, pieces drop one by one
+// (FALL_STAGGER_S apart), straight down in world space, tumbling, at their
+// alpha for FALL_HOLD_S, then fade over FALL_FADE_S. FALL_SPEED_SCALE: these
+// pieces are ~3x the Sphere's, so they fall that much faster.
+const FALL_STAGGER_S = 0.2
+const FALL_HOLD_S = 2
+const FALL_FADE_S = 1
+const FALL_SPEED_SCALE = 3
+const FALL_Y_SPEED = 0.6 * 1.5 * FALL_SPEED_SCALE   // MorphC's BREATH_FALL_Y_SPEED x scale
+const TUMBLE_SPEED = [0.125, 0.3125]                 // rad/s per axis (MorphC's BREATH_SPIN_SPEED)
 // Alpha scales by REF_LUMINANCE / the live secondary's luminance (capped at
 // 1), as in breathCountB, so lighter secondaries don't read as solid blocks.
 const REF_LUMINANCE = 0.035
@@ -210,9 +233,14 @@ function makeSpin(set) {
   return null
 }
 
-const makePieceState = () => ({ grow: 0, appearStart: null, shrinkStart: null, spinStart: null, spin: null })
+const makePieceState = () => ({
+  grow: 0, appearStart: null, from: { o: 0, e: 0 },
+  spinStart: null, spin: null, angle: [0, 0, 0],
+  fallStart: null, fallY0: null, fallOpacity: 0, tumble: null,
+})
+const randTumble = () => [0, 1, 2].map(() => randSpin(TUMBLE_SPEED))
 
-// inhaleHalf: the envelope's world half-extents at full Inhale.
+// inhaleHalf: the envelope's world half-extents at full Inhale (the sets fit inside it).
 export function useBreathCountF(palette, inhaleHalf) {
   const total = COUNT * SET_COUNT
   const [e0, e1, e2] = inhaleHalf
@@ -227,7 +255,7 @@ export function useBreathCountF(palette, inhaleHalf) {
     roughness: 1,
     metalness: 0,
     transparent: true,
-    opacity: MAX_ALPHA,
+    opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     depthTest: false,
@@ -242,44 +270,54 @@ export function useBreathCountF(palette, inhaleHalf) {
   const s = useRef({
     wasEnabled: false, cycle: 0, activeSet: SET_ORDER[0], locked: 0, heldRiseAt: null,
     dir: -1, extreme: 0, armed: true, palettePending: false,
+    setAt: 0, ghostOn: 0, lastNow: null,
   })
 
   const applyLayout = (i) => {
     const p = pieceRefs[i].current
     const b = layoutRef.current[i]
-    if (p) p.position.set(b.x, b.y, b.z)
+    if (p) { p.position.set(b.x, b.y, b.z); p.scale.set(b.sx, b.sy, b.sz) }
+  }
+  const resetPiece = (i) => {
+    pieceStateRef.current[i] = makePieceState()
+    materials[i].opacity = 0
+    const p = pieceRefs[i].current
+    if (p) p.visible = false
   }
   const resetSet = (set) => {
-    for (let i = set * COUNT; i < (set + 1) * COUNT; i++) {
-      pieceStateRef.current[i] = makePieceState()
-      const p = pieceRefs[i].current
-      if (p) { p.visible = false; p.scale.setScalar(0) }
-    }
+    for (let i = set * COUNT; i < (set + 1) * COUNT; i++) resetPiece(i)
   }
-  const activateSet = (set) => {
+  const activateSet = (set, now) => {
     const layout = layoutSet(set, E, fit)
-    layout.forEach((b, k) => { layoutRef.current[set * COUNT + k] = b; applyLayout(set * COUNT + k) })
     resetSet(set)
+    layout.forEach((b, k) => { layoutRef.current[set * COUNT + k] = b; applyLayout(set * COUNT + k) })
     s.current.activeSet = set
+    s.current.setAt = now
   }
 
-  // Same signature and counting as breathCountB's update.
-  const update = (now, raw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, userDriven = false, { windDown = false, hold = false } = {}) => {
+  // Same signature and counting as breathCountB's update, plus groupY: the
+  // count group's current world y (MorphF), so falling pieces leave it behind.
+  const update = (now, raw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, userDriven = false, { windDown = false, hold = false } = {}, groupY = 0) => {
     const st = s.current
+    const dt = st.lastNow === null ? 0 : THREE.MathUtils.clamp(now - st.lastNow, 0, 0.1)
+    st.lastNow = now
     // windDown (Sync's end) / hold (Count's end until Sync's pace): no new pieces.
     const blocked = windDown || hold
     if (countingEnabled !== st.wasEnabled) {
       st.cycle = 0; st.locked = 0; st.dir = -1; st.extreme = raw; st.armed = raw <= GROW_START; st.palettePending = false; st.heldRiseAt = null
       if (landscapeIndexRef) landscapeIndexRef.current = 0
       for (let set = 0; set < SET_COUNT; set++) resetSet(set)
-      activateSet(SET_ORDER[0])
+      activateSet(SET_ORDER[0], now)
     }
     st.wasEnabled = countingEnabled
 
     if (countingEnabled) {
       const countPiece = () => {
-        const ps = pieceStateRef.current[st.activeSet * COUNT + st.locked]
+        const i = st.activeSet * COUNT + st.locked
+        const ps = pieceStateRef.current[i]
         ps.appearStart = now
+        // The flash starts from wherever the piece is (its ghost, or 0).
+        ps.from = { o: materials[i].opacity, e: materials[i].emissiveIntensity }
         ps.spinStart = now
         ps.spin = makeSpin(st.activeSet)
         if (onBreathCountEvent) onBreathCountEvent('breath', st.cycle, st.locked + 1)
@@ -315,6 +353,7 @@ export function useBreathCountF(palette, inhaleHalf) {
       const base = st.activeSet * COUNT
       if (st.locked < COUNT) {
         if (st.armed && !userDriven && !blocked) {
+          // Paced source (kept, unused): the piece fades in with the source.
           const i = base + st.locked
           const ps = pieceStateRef.current[i]
           ps.grow = smooth((raw - GROW_START) / (LOCK_AT - GROW_START))
@@ -326,7 +365,7 @@ export function useBreathCountF(palette, inhaleHalf) {
           if (raw >= LOCK_AT) { ps.grow = 1; st.locked += 1; st.armed = false }
         }
       } else if (st.dir === -1) {
-        // All 5 locked and breath 5's Exhale has begun: shrink them away.
+        // All 5 locked and breath 5's Exhale has begun: they fall.
         const order = [0, 1, 2, 3, 4]
         if (st.activeSet === TOWER_SET) {
           order.sort((p, q) => layoutRef.current[base + q].y - layoutRef.current[base + p].y)   // top-down
@@ -335,48 +374,84 @@ export function useBreathCountF(palette, inhaleHalf) {
         } else {
           shuffle(order)
         }
-        order.forEach((k, pos) => { pieceStateRef.current[base + k].shrinkStart = now + pos * SHRINK_STAGGER_S })
+        order.forEach((k, pos) => { pieceStateRef.current[base + k].fallStart = now + pos * FALL_STAGGER_S })
         st.palettePending = true
         if (onBreathCountEvent) onBreathCountEvent('cycleDone', st.cycle)
         st.cycle += 1
         st.locked = 0
-        activateSet(setForCycle(st.cycle))
+        activateSet(setForCycle(st.cycle), now)
       }
     }
 
-    // Pose every piece: grow/shrink scale x size, rotation + spin.
+    // Max alpha: dimmed by the live secondary's luminance (as breathCountB).
+    let maxA = MAX_ALPHA
+    if (livePaletteRef && livePaletteRef.current) {
+      const c = livePaletteRef.current.secondary
+      const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b   // live colors are linear
+      maxA = MAX_ALPHA * Math.min(1, REF_LUMINANCE / Math.max(lum, 1e-4))
+      materials.forEach((m) => { m.color.copy(c); m.emissive.copy(c) })
+    }
+
+    // Ghosts' overall level: on while slider-driven counting runs (not winding down).
+    {
+      const want = countingEnabled && userDriven && !windDown ? 1 : 0
+      const step = dt / GHOST_FADE_S
+      st.ghostOn = THREE.MathUtils.clamp(st.ghostOn + THREE.MathUtils.clamp(want - st.ghostOn, -step, step), 0, 1)
+    }
+    const ghostSet = smooth((now - st.setAt) / GHOST_FADE_S) * smooth(st.ghostOn)
+    const pulse = 1 + GHOST_PULSE_GAIN * 0.5 * (1 - Math.cos(2 * Math.PI * now / GHOST_PULSE_S))
+
+    // Pose every piece: opacity / glow, spin, fall.
     for (let i = 0; i < total; i++) {
       const p = pieceRefs[i].current
       if (!p) continue
       const ps = pieceStateRef.current[i]
       const b = layoutRef.current[i]
-      let f = ps.appearStart !== null ? smooth((now - ps.appearStart) / USER_APPEAR_S) : ps.grow
-      if (ps.shrinkStart !== null && now >= ps.shrinkStart) {
-        const t = (now - ps.shrinkStart) / SHRINK_S
-        if (t >= 1) { pieceStateRef.current[i] = makePieceState(); p.visible = false; continue }
-        f *= 1 - smooth(t)
+      const m = materials[i]
+      const set = Math.floor(i / COUNT)
+      const k = i - set * COUNT
+      let o = 0
+      let e = EMISSIVE
+      let yOff = 0
+      if (ps.appearStart !== null) {
+        const t = now - ps.appearStart
+        if (t < APPEAR_FLASH_UP_S) o = THREE.MathUtils.lerp(ps.from.o, 1, smooth(t / APPEAR_FLASH_UP_S))
+        else if (t < APPEAR_FLASH_UP_S + APPEAR_FLASH_HOLD_S) o = 1
+        else o = THREE.MathUtils.lerp(1, maxA, smooth((t - APPEAR_FLASH_UP_S - APPEAR_FLASH_HOLD_S) / APPEAR_FLASH_DOWN_S))
+        e = THREE.MathUtils.lerp(ps.from.e, EMISSIVE, smooth(t / APPEAR_FLASH_UP_S))
+      } else if (ps.grow > 0) {
+        o = maxA * ps.grow
+      } else if (set === st.activeSet && countingEnabled && k >= st.locked && ps.fallStart === null) {
+        o = maxA * GHOST_ALPHA * ghostSet * (k === st.locked ? pulse : 1)
+        e = EMISSIVE * GHOST_EMISSIVE
       }
-      if (!countingEnabled && ps.shrinkStart === null) f = 0
-      p.visible = f > 0.0001
-      p.scale.set(b.sx * f, b.sy * f, b.sz * f)
-      const w = ps.spin || [0, 0, 0]
-      const t = ps.spinStart === null ? 0 : now - ps.spinStart
-      p.rotation.set(b.rx + w[0] * t, b.ry + w[1] * t, b.rz + w[2] * t)
-    }
-
-    if (livePaletteRef && livePaletteRef.current) {
-      const live = livePaletteRef.current
-      const c = live.secondary
-      const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b   // live colors are linear
-      const alpha = MAX_ALPHA * Math.min(1, REF_LUMINANCE / Math.max(lum, 1e-4))
-      materials.forEach((m) => { m.color.copy(c); m.emissive.copy(c); m.opacity = alpha })
+      if (!countingEnabled && ps.fallStart === null) o = 0
+      if (ps.fallStart !== null && now >= ps.fallStart) {
+        if (ps.fallY0 === null) { ps.fallY0 = groupY; ps.fallOpacity = o; ps.tumble = randTumble() }
+        const ft = now - ps.fallStart
+        if (ft >= FALL_HOLD_S + FALL_FADE_S) { resetPiece(i); continue }
+        o = ps.fallOpacity * (ft < FALL_HOLD_S ? 1 : 1 - smooth((ft - FALL_HOLD_S) / FALL_FADE_S))
+        yOff = ps.fallY0 - groupY - FALL_Y_SPEED * ft
+      }
+      m.opacity = o
+      m.emissiveIntensity = e
+      p.visible = o > 0.001
+      if (!p.visible) continue
+      p.position.set(b.x, b.y + yOff, b.z)
+      // Spin eases up from still; the fall adds a tumble.
+      if (ps.spin && ps.spinStart !== null) {
+        const f = smooth((now - ps.spinStart) / SPIN_EASE_IN_S)
+        for (let a = 0; a < 3; a++) ps.angle[a] += ps.spin[a] * f * dt
+      }
+      if (ps.tumble) for (let a = 0; a < 3; a++) ps.angle[a] += ps.tumble[a] * dt
+      p.rotation.set(b.rx + ps.angle[0], b.ry + ps.angle[1], b.rz + ps.angle[2])
     }
   }
 
   const elements = Array.from({ length: total }, (_, i) => {
     const set = Math.floor(i / COUNT)
     return (
-      <group key={`count-${i}`} ref={(obj) => { pieceRefs[i].current = obj; applyLayout(i) }} visible={false} scale={0}>
+      <group key={`count-${i}`} ref={(obj) => { pieceRefs[i].current = obj; applyLayout(i) }} visible={false}>
         {set === NEST_SPHERE_SET ? (
           <mesh geometry={sphereGeometry} material={materials[i]} />
         ) : set === TETRA_RANDOM_SET || set === NEST_TETRA_SET ? (

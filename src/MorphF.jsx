@@ -8,8 +8,8 @@ import { EXHALE_OPACITY } from './cubeMaterialB'
 // Shape F: Hot Air Balloon (in-progress). Simplified balloon -- a small
 // rounded basket cube with the envelope sphere parented to it. Driven by the
 // right slider via `leftVal` (App passes breathRef: 0 exhale/bottom -> 1
-// inhale/top). The balloon's own 5-breath count (breathCountF) sits inside the
-// envelope and travels/squashes with it.
+// inhale/top). The balloon's own 5-breath count (breathCountF) hangs below the
+// basket, following its height but not parented to it (no squash/stretch).
 const BASKET_SIZE = 0.1
 const BASKET_RADIUS = 0.02
 const BALLOON_SCALE = 9    // scales the basket and, through it, the whole balloon
@@ -29,17 +29,18 @@ const INHALE_BASKET_Y = 6
 const EXHALE_ENVELOPE_SCALE = [0.3, 2, 0.3]
 const INHALE_ENVELOPE_SCALE = [1.5, 1, 1.25]
 
-// Count pieces (breathCountF) are laid out in world units at full Inhale,
-// inside the envelope's Inhale ellipsoid (world half-extents below). The
-// count group's local scale cancels the basket and Inhale envelope scales, so
-// its local units are those world units at Inhale; at Exhale the pieces
-// squash with the envelope.
+// Count pieces (breathCountF) are laid out in world units, sized to fit the
+// envelope's Inhale ellipsoid (world half-extents below). Their group (scale
+// 1, a sibling of the basket) hangs below the basket: the top of that
+// ellipsoid COUNT_GAP under the basket's bottom.
 const ENVELOPE_INHALE_HALF = INHALE_ENVELOPE_SCALE.map((v) => v * ENVELOPE_RADIUS * BALLOON_SCALE)
-const COUNT_GROUP_SCALE = INHALE_ENVELOPE_SCALE.map((v) => 1 / (BALLOON_SCALE * v))
+const COUNT_GAP = 0.5
+const COUNT_DROP = (BASKET_SIZE / 2) * BALLOON_SCALE + COUNT_GAP + ENVELOPE_INHALE_HALF[1]   // basket center -> count center
 
 export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, landscapeIndexRef, countWindDownRef = null, countHoldRef = null }) {
   const basketRef = useRef()
   const envelopeRef = useRef()
+  const countGroupRef = useRef()
 
   const basketMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: palette.primaryColor }), [palette])
   const envelopeMaterial = useMemo(() => new THREE.MeshStandardMaterial({
@@ -65,6 +66,8 @@ export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabl
     const lv = THREE.MathUtils.smoothstep(leftVal.current, 0, 1)
     const lerp = THREE.MathUtils.lerp
     basketRef.current.position.y = lerp(EXHALE_BASKET_Y, INHALE_BASKET_Y, lv)
+    const countY = basketRef.current.position.y - COUNT_DROP
+    countGroupRef.current.position.y = countY
     envelopeRef.current.scale.set(
       lerp(EXHALE_ENVELOPE_SCALE[0], INHALE_ENVELOPE_SCALE[0], lv),
       lerp(EXHALE_ENVELOPE_SCALE[1], INHALE_ENVELOPE_SCALE[1], lv),
@@ -76,7 +79,7 @@ export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabl
     const countSource = breathCountSourceRef && breathCountSourceRef.current
     const countRaw = countSource ? countSource.current : 1 - rightVal.current
     const countingEnabled = !!(breathCountingEnabledRef && breathCountingEnabledRef.current)
-    breathCount.update(now, countRaw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, !countSource, { windDown: !!countWindDownRef?.current, hold: !!countHoldRef?.current })
+    breathCount.update(now, countRaw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, !countSource, { windDown: !!countWindDownRef?.current, hold: !!countHoldRef?.current }, countY)
 
     // Follow the app-wide breath-cycle palette (App.jsx owns the lerp).
     if (livePaletteRef && livePaletteRef.current) {
@@ -90,6 +93,10 @@ export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabl
   })
 
   return (
+    <>
+    <group ref={countGroupRef} position={[0, EXHALE_BASKET_Y - COUNT_DROP, 0]}>
+      {breathCount.elements}
+    </group>
     <RoundedBox ref={basketRef} args={[BASKET_SIZE, BASKET_SIZE, BASKET_SIZE]} radius={BASKET_RADIUS} position={[0, EXHALE_BASKET_Y, 0]} scale={BALLOON_SCALE} material={basketMaterial}>
       {/* Envelope pivot sits at the sphere's bottom; scaling it scales the envelope from there */}
       <group ref={envelopeRef} position={[0, BASKET_SIZE / 2 + ENVELOPE_GAP, 0]} scale={EXHALE_ENVELOPE_SCALE}>
@@ -99,10 +106,8 @@ export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabl
         <mesh position={[0, SHELL_RADIUS, 0]} material={shellMaterial}>
           <sphereGeometry args={[SHELL_RADIUS, 64, 32]} />
         </mesh>
-        <group position={[0, ENVELOPE_RADIUS, 0]} scale={COUNT_GROUP_SCALE}>
-          {breathCount.elements}
-        </group>
       </group>
     </RoundedBox>
+    </>
   )
 }
