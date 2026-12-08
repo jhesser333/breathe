@@ -37,7 +37,7 @@ const INHALE_ENVELOPE_SCALE = [1.5, 1, 1.25]
 const ENVELOPE_INHALE_HALF = INHALE_ENVELOPE_SCALE.map((v) => v * ENVELOPE_RADIUS * BALLOON_SCALE)
 const COUNT_GROUP_SCALE = INHALE_ENVELOPE_SCALE.map((v) => 1 / (BALLOON_SCALE * v))
 
-export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, landscapeIndexRef }) {
+export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, landscapeIndexRef, countWindDownRef = null, countHoldRef = null }) {
   const basketRef = useRef()
   const envelopeRef = useRef()
 
@@ -76,7 +76,7 @@ export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabl
     const countSource = breathCountSourceRef && breathCountSourceRef.current
     const countRaw = countSource ? countSource.current : 1 - rightVal.current
     const countingEnabled = !!(breathCountingEnabledRef && breathCountingEnabledRef.current)
-    breathCount.update(now, countRaw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, !countSource)
+    breathCount.update(now, countRaw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, !countSource, { windDown: !!countWindDownRef?.current, hold: !!countHoldRef?.current })
 
     // Follow the app-wide breath-cycle palette (App.jsx owns the lerp).
     if (livePaletteRef && livePaletteRef.current) {

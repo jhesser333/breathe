@@ -43,7 +43,10 @@ varying vec3 vFresnelDir;\n` + shader.fragmentShader
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         {
-          float fr = pow(clamp(1.0 - dot(normalize(vNormal), vFresnelDir), 0.0, 1.0), fresnelPower);
+          // Base kept above 0 and power 0 skipped: pow(0, 0) is NaN on some GPUs
+        // (exp2(0 * log2 0)), and one NaN pixel blooms into a screen flash.
+        float fBase = clamp(1.0 - dot(normalize(vNormal), vFresnelDir), 1e-4, 1.0);
+        float fr = fresnelPower > 0.0 ? pow(fBase, fresnelPower) : 1.0;
           totalEmissiveRadiance *= (1.0 - fr * fresnelIntensity);
         }`
       )

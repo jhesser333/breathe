@@ -42,7 +42,7 @@ export const TILT_SETTLE_ABOVE = 0.05   // = CUE_FLIP_LOW
 export const SETTLE_TURN_DEG = 3
 
 // Count
-export const COUNT_CYCLES = 2          // 5-breath cycles to complete the level (10 breaths)
+export const COUNT_CYCLES = 1          // 5-breath cycles to complete the level (5 breaths)
 export const COUNT_NEXT_MS = 4000      // last cycle's fall starts -> the next level's dot lights
 
 // Sync: the bell and pace rings at 6 s in / 6 s out, starting on the
@@ -77,7 +77,7 @@ export const SYNC_ART_FADE_S = 1.5
 // starts OUTRO_END_EARLY_MS before it ends (so no Inhale bell rings), in the
 // next palette and sound group, and its breaths bloom it again. (In Levels the
 // palette and sound change only there, not every 5 breaths.)
-export const SYNC_CYCLES = 2
+export const SYNC_CYCLES = 1
 export const OUTRO_END_EARLY_MS = 100
 // Each new round moves to the next art (Levels always starts on the first);
 // the palette changes only when the cycle comes back to the first art.

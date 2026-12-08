@@ -134,9 +134,12 @@ const isSolidSet = (set) => set >= CUBE_SET
 // Optional testing override: the first cycles use these sets, then the
 // normal pattern (set = cycle % BREATH_SET_COUNT) takes over.
 const TEMP_FIRST_CYCLES = []   // set e.g. [SQUASH_RING_SET] to preview a set first while testing
-// Rotation order of the sets (set ids stay fixed): the sculpture
-// tetrahedrons come first and the still rings take their old 5th slot.
-const SET_ORDER = [TETRA_SET, 1, 2, 3, 0, 5, 6, 7]
+// Rotation order of the sets (set ids stay fixed): the
+// spinning rings come first, then the sculpture tetrahedrons; the still rings
+// take the 5th slot.
+const SET_ORDER = [1, TETRA_SET, 2, 3, 0, 5, 6, 7]
+// See countHoldRef: a held Inhale still counts if the hold lifts this soon after.
+const HOLD_CATCH_S = 0.5
 const setForCycle = (c) => (c < TEMP_FIRST_CYCLES.length ? TEMP_FIRST_CYCLES[c] : SET_ORDER[c % BREATH_SET_COUNT])
 const maxAlphaFor = (i) => {
   const set = Math.floor(i / BREATH_RING_COUNT)
@@ -549,7 +552,7 @@ function sampleSpherePositions(count) {
   return positions
 }
 
-export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, countWindDownRef = null }) {
+export default function MorphC({ rightVal, palette, shapeOption, breathCountingEnabledRef, breathCountSourceRef, livePaletteRef, onBreathPaletteCycle, onBreathCountEvent, countWindDownRef = null, countHoldRef = null }) {
   const groupRef = useRef()
   const matRef = useRef()
 
@@ -583,6 +586,7 @@ export default function MorphC({ rightVal, palette, shapeOption, breathCountingE
   const breathDirRef = useRef(-1)
   const breathExtremeRef = useRef(0)
   const breathArmedRef = useRef(true)
+  const heldRiseAtRef = useRef(null)   // an Inhale start seen while held (countHoldRef)
   const breathActiveSetRef = useRef(0)   // set currently counting
   const ghostOnRef = useRef(0)            // ghosts: 0 off -> 1 on (eased)
   const ghostSetRef = useRef({ set: -1, t: 0 })
@@ -708,7 +712,10 @@ float dissolveHash(vec3 p) {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         {
-          float fr = pow(clamp(1.0 - dot(normalize(vNormal), vFresnelDir), 0.0, 1.0), fresnelPower);
+          // Base kept above 0 and power 0 skipped: pow(0, 0) is NaN on some GPUs
+        // (exp2(0 * log2 0)), and one NaN pixel blooms into a screen flash.
+        float fBase = clamp(1.0 - dot(normalize(vNormal), vFresnelDir), 1e-4, 1.0);
+        float fr = fresnelPower > 0.0 ? pow(fBase, fresnelPower) : 1.0;
           totalEmissiveRadiance *= (1.0 - fr * fresnelIntensity);
         }
         {
@@ -985,6 +992,8 @@ float dissolveHash(vec3 p) {
     // out, but no next set shows (no ghosts, no new pieces). Counting stays
     // on so nothing is cut off.
     const windDown = !!(countWindDownRef && countWindDownRef.current)
+    // Held: no new pieces either, but the ghosts still show.
+    const hold = !!(countHoldRef && countHoldRef.current)
     // Count source: the left slider, or (Box Breathing / Slowing Down) a paced
     // 0 (exhale) -> 1 (inhale) progress ref chosen by App.jsx.
     const countSource = breathCountSourceRef && breathCountSourceRef.current
@@ -1180,6 +1189,14 @@ float dissolveHash(vec3 p) {
           }
         }
       }
+      // Held (countHoldRef: Levels' Count end until Sync's pace starts): an
+      // Inhale that starts while held is remembered, and counted if the hold
+      // lifts within HOLD_CATCH_S -- the pace starts on that same Inhale.
+      if (risingStarted && hold) heldRiseAtRef.current = now
+      else if (!hold && heldRiseAtRef.current !== null) {
+        if (breathDirRef.current === 1 && now - heldRiseAtRef.current <= HOLD_CATCH_S) risingStarted = true
+        heldRiseAtRef.current = null
+      }
 
       // Already-locked rings keep easing toward full opacity at a capped
       // rate too, in case a very fast Inhale locked one before its own
@@ -1211,7 +1228,7 @@ float dissolveHash(vec3 p) {
         // Slider-driven: the start of each Inhale counts the next piece right
         // away; it fades in on its own timer (loop above), so turning back
         // early never undoes it and fast breaths overlap their fade-ins.
-        if (risingStarted && !windDown && breathLockedCountRef.current < BREATH_RING_COUNT) {
+        if (risingStarted && !windDown && !hold && breathLockedCountRef.current < BREATH_RING_COUNT) {
           const activeIdx = base + breathLockedCountRef.current
           breathAppearStartRef.current[activeIdx] = now
           // The flash starts from wherever the piece is (its dim ghost, or 0).
@@ -1226,7 +1243,7 @@ float dissolveHash(vec3 p) {
       }
 
       if (breathLockedCountRef.current < BREATH_RING_COUNT) {
-        if (breathArmedRef.current && !userDriven && !windDown) {
+        if (breathArmedRef.current && !userDriven && !windDown && !hold) {
           const activeIdx = base + breathLockedCountRef.current
           if (breathMaterials[activeIdx].opacity > 0) startAppearSpin(activeIdx)
           const progress = THREE.MathUtils.clamp((raw - BREATH_FADE_START) / (BREATH_FADE_THRESHOLD - BREATH_FADE_START), 0, 1)

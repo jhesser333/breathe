@@ -1,9 +1,9 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { BOX_COUNTS } from './breathPace'
-import { RoundedBox } from '@react-three/drei'
 import { useGateBurstB, isSuccess, missFactor, applyMissScale } from './gateReactionsB'
 import { createCubeMorphMaterial, gateLookT, applyGateLook } from './cubeMaterialB'
+import { GateShapeB, gateKindFor, setGateKind } from './gateShapesB'
 
 const POOL_SIZE = 28
 const SPAWN_Z = -6
@@ -11,8 +11,6 @@ const DESPAWN_Z = 6
 const GATE_Y = 0.25
 const FADE_DURATION = 1.0
 
-const CUBE_ARGS = [0.5, 0.5, 0.5]
-const CUBE_RADIUS = 0.1
 const GATE_A_TOP_Y = 0.65
 const GATE_A_BOT_Y = -0.15
 const GATE_B_X = 0.9
@@ -34,10 +32,10 @@ function calcEmissive(z, spawnZ) {
 }
 
 function makeSlot() {
-  return { z: 0, speed: 0, active: false, type: 'inhale', isLast: false, isFirst: false, spawnZ: 0, fadeElapsed: 0, hasTriggeredNext: false, hasTriggeredFirst: false, hasPreTriggeredLast: false, judged: false, missElapsed: null }
+  return { z: 0, speed: 0, active: false, type: 'inhale', isLast: false, isFirst: false, spawnZ: 0, fadeElapsed: 0, hasTriggeredNext: false, hasTriggeredFirst: false, hasPreTriggeredLast: false, judged: false, missElapsed: null, kind: 'cube' }
 }
 
-export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, gateColor, emissiveColor, onFirstGate, onLastGate, rightVal, livePaletteRef, boxProgressRef }) {
+export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, gateColor, emissiveColor, onFirstGate, onLastGate, rightVal, livePaletteRef, boxProgressRef, landscapeIndexRef = null }) {
   const slots = useRef(Array.from({ length: POOL_SIZE }, makeSlot))
   const wasEnabled = useRef(false)
 
@@ -81,6 +79,7 @@ export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, 
       const speed = Math.abs(SPAWN_Z) / spawnIntervalRef.current
       const spacing = N > 1 ? Math.abs(SPAWN_Z) / (N - 1) : 0
       seriesRef.current = { type, spawnTime: now, interval: spawnIntervalRef.current, arrived: false }
+      const kind = gateKindFor(landscapeIndexRef)   // the shape follows the landscape (gateShapesB)
       for (let i = 0; i < N; i++) {
         const spawnZ = SPAWN_Z - i * spacing
         const idx = ss.findIndex(s => !s.active)
@@ -89,7 +88,7 @@ export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, 
         s.z = spawnZ; s.spawnZ = spawnZ; s.speed = speed; s.active = true
         s.type = type; s.isLast = (i === N - 1); s.isFirst = (i === 0)
         s.fadeElapsed = 0; s.hasTriggeredNext = false; s.hasTriggeredFirst = false; s.hasPreTriggeredLast = false
-        s.judged = false; s.missElapsed = null
+        s.judged = false; s.missElapsed = null; s.kind = kind
       }
     }
 
@@ -150,6 +149,7 @@ export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, 
         if (mr) mr.visible = isInhale
         if (mt) mt.visible = !isInhale
         if (mb) mb.visible = !isInhale
+        for (const m of [ml, mr, mt, mb]) setGateKind(m, s.kind)
         applyMissScale(ml, miss); applyMissScale(mr, miss)
         applyMissScale(mt, miss); applyMissScale(mb, miss)
 
@@ -172,26 +172,10 @@ export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, 
       {gateBurst.points}
       {Array.from({ length: POOL_SIZE }).map((_, i) => (
         <group key={i} ref={el => { gateGroupRefs.current[i] = el }}>
-          <RoundedBox ref={el => { plLRefs.current[i] = el }}
-            args={CUBE_ARGS} radius={CUBE_RADIUS}
-            position={[-GATE_B_X, GATE_Y, 0]} visible={false}>
-            <primitive object={plLMats[i].material} attach="material" />
-          </RoundedBox>
-          <RoundedBox ref={el => { plRRefs.current[i] = el }}
-            args={CUBE_ARGS} radius={CUBE_RADIUS}
-            position={[GATE_B_X, GATE_Y, 0]} visible={false}>
-            <primitive object={plRMats[i].material} attach="material" />
-          </RoundedBox>
-          <RoundedBox ref={el => { cbTRefs.current[i] = el }}
-            args={CUBE_ARGS} radius={CUBE_RADIUS}
-            position={[0, GATE_A_TOP_Y, 0]} visible={false}>
-            <primitive object={cbTMats[i].material} attach="material" />
-          </RoundedBox>
-          <RoundedBox ref={el => { cbBRefs.current[i] = el }}
-            args={CUBE_ARGS} radius={CUBE_RADIUS}
-            position={[0, GATE_A_BOT_Y, 0]} visible={false}>
-            <primitive object={cbBMats[i].material} attach="material" />
-          </RoundedBox>
+          <GateShapeB ref={el => { plLRefs.current[i] = el }} position={[-GATE_B_X, GATE_Y, 0]} visible={false} material={plLMats[i].material} />
+          <GateShapeB ref={el => { plRRefs.current[i] = el }} position={[GATE_B_X, GATE_Y, 0]} visible={false} material={plRMats[i].material} />
+          <GateShapeB ref={el => { cbTRefs.current[i] = el }} position={[0, GATE_A_TOP_Y, 0]} visible={false} material={cbTMats[i].material} />
+          <GateShapeB ref={el => { cbBRefs.current[i] = el }} position={[0, GATE_A_BOT_Y, 0]} visible={false} material={cbBMats[i].material} />
         </group>
       ))}
     </>

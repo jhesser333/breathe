@@ -48,6 +48,13 @@ const TETRA_SET = 4        // tetrahedron tower
 const RING_SET = 5         // nested rings
 const CIRCLE_SET = 6       // circular-ring tower
 const SET_COUNT = 7
+// Rotation order (set ids stay fixed): one set per 5-breath group.
+const SET_ORDER = [NEST_CUBE_SET, SPHERE_SET, STACK_SET, OVOID_SET, TETRA_SET, RING_SET, CIRCLE_SET]
+const setForCycle = (c) => SET_ORDER[c % SET_COUNT]
+// Held count (App's countHoldRef / countWindDownRef): an Inhale that starts
+// while held is still counted if the hold lifts within this long (Levels'
+// Sync pace starts on that same Inhale, seen by App's own tracker).
+const HOLD_CATCH_S = 0.5
 
 // Nested sets (ovoids, cubes, rings): all centered, #1 is 25% of #5.
 const NEST_STEPS = [0.25, 0.4375, 0.625, 0.8125, 1]
@@ -241,7 +248,7 @@ export function useBreathCountB(palette) {
   const layoutRef = useRef(Array.from({ length: total }, () => ({ x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 })))
   const pieceStateRef = useRef(Array.from({ length: total }, makePieceState))
   const s = useRef({
-    wasEnabled: false, cycle: 0, activeSet: SPHERE_SET, locked: 0,
+    wasEnabled: false, cycle: 0, activeSet: SET_ORDER[0], locked: 0, heldRiseAt: null,
     dir: -1, extreme: 0, armed: true, palettePending: false,
   })
 
@@ -266,20 +273,31 @@ export function useBreathCountB(palette) {
 
   // raw: count source (0 exhale -> 1 inhale); countingEnabled: from App;
   // userDriven: raw is the slider (not a paced progress ref).
-  const update = (now, raw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, userDriven = false) => {
+  const update = (now, raw, countingEnabled, onBreathPaletteCycle, livePaletteRef, landscapeIndexRef, onBreathCountEvent, userDriven = false, { windDown = false, hold = false } = {}) => {
     const st = s.current
+    // windDown (Sync's end) / hold (Count's end until Sync's pace): no new pieces.
+    const blocked = windDown || hold
     if (countingEnabled !== st.wasEnabled) {
       // Arm the first piece only if the source starts low; otherwise (e.g.
       // Slowing Down starts as an Inhale target passes) wait for the next
       // trough so piece 1 doesn't pop in fully grown.
-      st.cycle = 0; st.locked = 0; st.dir = -1; st.extreme = raw; st.armed = raw <= GROW_START; st.palettePending = false
+      st.cycle = 0; st.locked = 0; st.dir = -1; st.extreme = raw; st.armed = raw <= GROW_START; st.palettePending = false; st.heldRiseAt = null
       if (landscapeIndexRef) landscapeIndexRef.current = 0   // landscape restarts with the count (LandscapeB)
       for (let set = 0; set < SET_COUNT; set++) resetSet(set)
-      activateSet(SPHERE_SET)
+      activateSet(SET_ORDER[0])
     }
     st.wasEnabled = countingEnabled
 
     if (countingEnabled) {
+      const countPiece = () => {
+        const ps = pieceStateRef.current[st.activeSet * COUNT + st.locked]
+        ps.appearStart = now
+        ps.spinStart = now
+        ps.spin = makeSpin(st.activeSet)
+        if (onBreathCountEvent) onBreathCountEvent('breath', st.cycle, st.locked + 1)
+        st.locked += 1
+        st.armed = false
+      }
       // Deadband rise/fall tracker (same as MorphC): a confirmed rise from a
       // trough arms the next piece, so one held Inhale can't lock several.
       if (st.dir >= 0) {
@@ -296,21 +314,21 @@ export function useBreathCountB(palette) {
         }
         if (userDriven && st.locked < COUNT) {
           // Slider-driven: the start of the Inhale counts the next piece right
-          // away; it grows in on its own timer (pose loop), so turning back
-          // early never undoes it and fast breaths overlap their grow-ins.
-          const ps = pieceStateRef.current[st.activeSet * COUNT + st.locked]
-          ps.appearStart = now
-          ps.spinStart = now
-          ps.spin = makeSpin(st.activeSet)
-          if (onBreathCountEvent) onBreathCountEvent('breath', st.cycle, st.locked + 1)
-          st.locked += 1
-          st.armed = false
+          // away (countPiece); held, it's remembered for HOLD_CATCH_S.
+          if (blocked) st.heldRiseAt = now
+          else countPiece()
         }
+      }
+
+      // The hold lifted just after an Inhale started: count that Inhale now.
+      if (!blocked && st.heldRiseAt !== null) {
+        if (userDriven && st.dir === 1 && now - st.heldRiseAt <= HOLD_CATCH_S && st.locked < COUNT) countPiece()
+        st.heldRiseAt = null
       }
 
       const base = st.activeSet * COUNT
       if (st.locked < COUNT) {
-        if (st.armed && !userDriven) {
+        if (st.armed && !userDriven && !blocked) {
           const i = base + st.locked
           const ps = pieceStateRef.current[i]
           ps.grow = smooth((raw - GROW_START) / (LOCK_AT - GROW_START))
@@ -336,7 +354,7 @@ export function useBreathCountB(palette) {
         if (onBreathCountEvent) onBreathCountEvent('cycleDone', st.cycle)
         st.cycle += 1
         st.locked = 0
-        activateSet(st.cycle % SET_COUNT)
+        activateSet(setForCycle(st.cycle))
       }
     }
 

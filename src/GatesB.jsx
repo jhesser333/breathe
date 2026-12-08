@@ -4,6 +4,7 @@ import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { useGateBurstB, isSuccess, missFactor, applyMissScale } from './gateReactionsB'
 import { createCubeMorphMaterial, gateLookT, applyGateLook } from './cubeMaterialB'
+import { GateShapeB, gateKindFor, setGateKind } from './gateShapesB'
 
 const POOL_A = 3
 const POOL_B = 3
@@ -33,9 +34,8 @@ function calcEmissive(z) {
   return 0
 }
 
-// Shared cube geometry for the gate cubes
+// Gate cube size (also the shapes' size, gateShapesB); ties clear it.
 const CUBE_ARGS = [0.5, 0.5, 0.5]
-const CUBE_RADIUS = 0.1
 
 // Gate A (exhale) — a cube above and below the morph
 const GATE_A_TOP_Y = 0.65    // above morph at exhale (center 0.25 + half-extent 0.2 + clearance)
@@ -87,10 +87,10 @@ function computeGateBZ(inhaleSecondsRef, exhaleSecondsRef, spawnIntervalRef) {
 
 // missElapsed: null until the target is judged a miss at z=0 (see gateReactionsB).
 function makeSlotA() {
-  return { z: 0, speed: 0, active: false, fadeElapsed: 0, hasTriggeredNext: false, missElapsed: null }
+  return { z: 0, speed: 0, active: false, fadeElapsed: 0, hasTriggeredNext: false, missElapsed: null, kind: 'cube' }
 }
 function makeSlotB() {
-  return { z: 0, speed: 0, active: false, fadeElapsed: 0, hasTriggeredNext: false, missElapsed: null }
+  return { z: 0, speed: 0, active: false, fadeElapsed: 0, hasTriggeredNext: false, missElapsed: null, kind: 'cube' }
 }
 
 function createTieMaterial(color) {
@@ -108,7 +108,7 @@ function makeTieRefArray() {
   return Array.from({ length: TIES_PER_SEGMENT }, () => null)
 }
 
-export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, emissiveColor, breathPhaseRef, inhaleSecondsRef, exhaleSecondsRef, rightVal, livePaletteRef, paceProgressRef, startOnInhale = false }) {
+export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, emissiveColor, breathPhaseRef, inhaleSecondsRef, exhaleSecondsRef, rightVal, livePaletteRef, paceProgressRef, startOnInhale = false, landscapeIndexRef = null }) {
   const slotsA = useRef(Array.from({ length: POOL_A }, makeSlotA))
   const groupRefsA = useRef(Array.from({ length: POOL_A }, () => null))
   // Cube Morph material per target cube (Exhale look until the pulse -- see cubeMaterialB).
@@ -196,6 +196,7 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
       slot.z = gateBZ
       slot.speed = speed
       slot.active = true
+      slot.kind = gateKindFor(landscapeIndexRef)   // the shape follows the landscape (gateShapesB)
     }
 
     const spawnA = () => {
@@ -208,6 +209,7 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
       slot.z = SPAWN_Z
       slot.speed = speed
       slot.active = true
+      slot.kind = gateKindFor(landscapeIndexRef)
       spawnB(speed)
     }
 
@@ -255,6 +257,8 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
       slot.fadeElapsed += delta
       if (slot.missElapsed != null) slot.missElapsed += delta
       const miss = missFactor(slot.missElapsed)
+      setGateKind(meshTopRefsA.current[i], slot.kind)
+      setGateKind(meshBotRefsA.current[i], slot.kind)
       applyMissScale(meshTopRefsA.current[i], miss)
       applyMissScale(meshBotRefsA.current[i], miss)
       const emissive = calcEmissive(slot.z) * (1 - miss)
@@ -300,6 +304,8 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
       slot.fadeElapsed += delta
       if (slot.missElapsed != null) slot.missElapsed += delta
       const miss = missFactor(slot.missElapsed)
+      setGateKind(meshLeftRefsB.current[i], slot.kind)
+      setGateKind(meshRightRefsB.current[i], slot.kind)
       applyMissScale(meshLeftRefsB.current[i], miss)
       applyMissScale(meshRightRefsB.current[i], miss)
       const emissive = calcEmissive(slot.z) * (1 - miss)
@@ -391,22 +397,14 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
       {gateBurst.points}
       {Array.from({ length: POOL_A }, (_, i) => (
         <group key={`a${i}`} ref={el => { groupRefsA.current[i] = el }} visible={false}>
-          <RoundedBox ref={el => { meshTopRefsA.current[i] = el }} position={[0, GATE_A_TOP_Y, 0]} args={CUBE_ARGS} radius={CUBE_RADIUS} smoothness={3}>
-            <primitive object={matsTopA[i].material} attach="material" />
-          </RoundedBox>
-          <RoundedBox ref={el => { meshBotRefsA.current[i] = el }} position={[0, GATE_A_BOT_Y, 0]} args={CUBE_ARGS} radius={CUBE_RADIUS} smoothness={3}>
-            <primitive object={matsBotA[i].material} attach="material" />
-          </RoundedBox>
+          <GateShapeB ref={el => { meshTopRefsA.current[i] = el }} position={[0, GATE_A_TOP_Y, 0]} material={matsTopA[i].material} />
+          <GateShapeB ref={el => { meshBotRefsA.current[i] = el }} position={[0, GATE_A_BOT_Y, 0]} material={matsBotA[i].material} />
         </group>
       ))}
       {Array.from({ length: POOL_B }, (_, i) => (
         <group key={`b${i}`} ref={el => { groupRefsB.current[i] = el }} visible={false}>
-          <RoundedBox ref={el => { meshLeftRefsB.current[i] = el }} position={[-GATE_B_X, GATE_B_Y, 0]} args={CUBE_ARGS} radius={CUBE_RADIUS} smoothness={3}>
-            <primitive object={matsLeftB[i].material} attach="material" />
-          </RoundedBox>
-          <RoundedBox ref={el => { meshRightRefsB.current[i] = el }} position={[GATE_B_X, GATE_B_Y, 0]} args={CUBE_ARGS} radius={CUBE_RADIUS} smoothness={3}>
-            <primitive object={matsRightB[i].material} attach="material" />
-          </RoundedBox>
+          <GateShapeB ref={el => { meshLeftRefsB.current[i] = el }} position={[-GATE_B_X, GATE_B_Y, 0]} material={matsLeftB[i].material} />
+          <GateShapeB ref={el => { meshRightRefsB.current[i] = el }} position={[GATE_B_X, GATE_B_Y, 0]} material={matsRightB[i].material} />
         </group>
       ))}
       {Array.from({ length: TIES_PER_SEGMENT }, (_, i) => (

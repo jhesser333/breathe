@@ -176,7 +176,19 @@ const PALETTE_LERP_DURATION = 1.0
 const LABEL_LERP_S = 1   // slider label tertiary <-> text color lerp (paced Box / Slowing Down)
 const LABEL_DIM_OPACITY = 0.5   // label opacity in its tertiary state (1 when lit)
 const LABEL_GLOW_MULT = 10      // lit label's primary-color glow strength (text-shadow blur px per layer)
+// The lit label's glow pulses: its strength eases (cosine) from 1x up to
+// LABEL_PULSE_MAX x and back every LABEL_PULSE_S, for as long as it's lit.
+const LABEL_PULSE_S = 1
+const LABEL_PULSE_MAX = 2
 const _labelColor = new THREE.Color()
+// Stacked primary-color glow at alpha a, strength m (1 = the plain glow): a
+// second copy of the layers at a*(m-1) adds the extra, since shadows add up.
+function labelGlow(rgb, a, m) {
+  const g = LABEL_GLOW_MULT
+  const layers = (x) => `0 0 ${g}px rgba(${rgb}, ${x.toFixed(3)}), 0 0 ${2 * g}px rgba(${rgb}, ${x.toFixed(3)}), 0 0 ${4 * g}px rgba(${rgb}, ${(0.75 * x).toFixed(3)})`
+  const extra = a * (m - 1)
+  return extra > 0.001 ? `${layers(a)}, ${layers(extra)}` : layers(a)
+}
 
 // Levels' Sync: the 3D render's saturation follows syncDesatRef (0 = full
 // color, 1 = SYNC_DESAT_MAX desaturated). The DOM UI isn't affected.
@@ -246,6 +258,7 @@ function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRe
       const phase = getLabelPhase ? getLabelPhase() : null
       const lp = labelPRef.current
       const step = Math.min(delta, 0.1) / LABEL_LERP_S
+      const pulse = 1 + (LABEL_PULSE_MAX - 1) * 0.5 * (1 - Math.cos(2 * Math.PI * state.clock.elapsedTime / LABEL_PULSE_S))
       for (const key of ['inhale', 'exhale']) {
         const target = phase === key ? 1 : 0
         let k
@@ -269,11 +282,9 @@ function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRe
         _labelColor.copy(live.tertiary).lerp(live.text, k)
         wrapperRef.current.style.setProperty(`--${key}-label-color`, '#' + _labelColor.getHexString())
         wrapperRef.current.style.setProperty(`--${key}-label-opacity`, String(THREE.MathUtils.lerp(LABEL_DIM_OPACITY, 1, k)))
-        // "Emissive" for DOM text: a stacked primary-color glow that eases in with k.
-        const g = LABEL_GLOW_MULT
+        // "Emissive" for DOM text: a stacked primary-color glow that eases in with k, pulsing.
         const rgb = `${Math.round(live.primary.r * 255)}, ${Math.round(live.primary.g * 255)}, ${Math.round(live.primary.b * 255)}`
-        wrapperRef.current.style.setProperty(`--${key}-label-glow`, k < 0.001 ? 'none'
-          : `0 0 ${g}px rgba(${rgb}, ${k.toFixed(3)}), 0 0 ${2 * g}px rgba(${rgb}, ${k.toFixed(3)}), 0 0 ${4 * g}px rgba(${rgb}, ${(0.75 * k).toFixed(3)})`)
+        wrapperRef.current.style.setProperty(`--${key}-label-glow`, k < 0.001 ? 'none' : labelGlow(rgb, k, pulse))
       }
       wrapperRef.current.style.setProperty('--live-tertiary-color', '#' + live.tertiary.getHexString())
       // "hold" labels: fade in as their Hold starts, out with the partner label
@@ -285,9 +296,8 @@ function PaletteLerpDriver({ livePaletteRef, paletteLerpRef, paletteCycleIndexRe
         hp[key] = target > hp[key] ? Math.min(target, hp[key] + step) : Math.max(target, hp[key] - step)
         wrapperRef.current.style.setProperty(`--hold-${key}-label-opacity`, String(THREE.MathUtils.smoothstep(hp[key], 0, 1)))
       }
-      const g = LABEL_GLOW_MULT
       const rgb = `${Math.round(live.primary.r * 255)}, ${Math.round(live.primary.g * 255)}, ${Math.round(live.primary.b * 255)}`
-      wrapperRef.current.style.setProperty('--hold-label-glow', `0 0 ${g}px rgba(${rgb}, 1), 0 0 ${2 * g}px rgba(${rgb}, 1), 0 0 ${4 * g}px rgba(${rgb}, 0.75)`)
+      wrapperRef.current.style.setProperty('--hold-label-glow', labelGlow(rgb, 1, pulse))
     }
   })
   return null
@@ -647,6 +657,9 @@ export default function App() {
   const paceArtOutRef = useRef(1)
   // Levels' Sync: its last count cycle is done, so no next set's ghosts and no new pieces.
   const countWindDownRef = useRef(false)
+  // Levels: Count's end until Sync's pace starts, the count adds no pieces, so
+  // the Inhale that starts the pace (its first bell) counts piece 1.
+  const countHoldRef = useRef(false)
   // Levels: the slider label to light while the user sets their own pace --
   // the end the breath goes to next (same rule as Breathe's words). phase:
   // 'inhale' | 'exhale' | null (none yet); pending: { phase, at } waiting to
@@ -1564,6 +1577,7 @@ export default function App() {
     breathPhaseRef.current = 'exhale'
     breathCountingEnabledRef.current = false
     countWindDownRef.current = false
+    countHoldRef.current = false
     setTutorialPaced(false)
     setTutorialArt('morph')
     setLevelHintBeat(null)
@@ -1784,6 +1798,7 @@ export default function App() {
         breathPhaseRef.current = 'exhale'   // the gates turn it to 'inhale' as they enable
         pacedCueStageRef.current = 'done'   // bells and lit labels, no Slowing Down captions
         gatesEnabledRef.current = true
+        countHoldRef.current = false   // this Inhale counts piece 1 (the counters catch it)
       }
       if (L.paceStarted) {
         const ph = breathPhaseRef.current === 'inhale' ? 'inhale' : 'exhale'
@@ -1907,6 +1922,7 @@ export default function App() {
         L.cycles++
         if (L.id === 'count' && L.cycles >= COUNT_CYCLES) {
           L.levelDone = true
+          countHoldRef.current = true   // no new pieces until Sync's pace starts
           levelLater(() => startLevel(2), COUNT_NEXT_MS)
         } else if (L.id === 'sync' && L.cycles >= SYNC_CYCLES) {
           // Sync done: no next set (ghosts or pieces); back to Breathe over
@@ -2459,6 +2475,7 @@ export default function App() {
     pacePreviewRef.current = false
     paceArtOutRef.current = 1
     countWindDownRef.current = false
+    countHoldRef.current = false
     syncRef.current = 0
     syncDesatRef.current = 0
     setLevelIndex(-1)
@@ -2652,6 +2669,7 @@ export default function App() {
     pacePreviewRef.current = false
     paceArtOutRef.current = 1
     countWindDownRef.current = false
+    countHoldRef.current = false
     setLevelIndex(-1)
     setLevelHint(null)
     setLevelWords(WORDS_OFF)
@@ -2795,7 +2813,7 @@ export default function App() {
         <PaletteLerpDriver livePaletteRef={livePaletteRef} paletteLerpRef={paletteLerpRef} paletteCycleIndexRef={paletteCycleIndexRef} wrapperRef={wrapperRef} getLabelPhase={getLabelPhase} getHoldPhase={getHoldPhase} labelFade={mode === 'levels' ? LEVEL_LABEL_FADE : null} />
         <PaceAudioDriver audioRef={audioRef} getPaceProgress={getPaceProgress} getBellPhase={getBellPhase} />
         <CameraRig config={CAMERA_BY_SHAPE[shapeOption] || DEFAULT_CAMERA} />
-        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countWindDownRef={countWindDownRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
+        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countWindDownRef={countWindDownRef} countHoldRef={countHoldRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
         {showBackgroundArt && shapeOption === 'b' && <LandscapeB mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} landscapeIndexRef={landscapeIndexRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && shapeOption === 'h' && (
           <BalloonCourseH leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} isBox={mode === 'box'} spawnIntervalRef={spawnIntervalRef}
@@ -2812,7 +2830,7 @@ export default function App() {
             blowDetailRef={blowDetailRef} onFlightStart={handleShipFlightStart} />
         )}
         {showBackgroundArt && shapeOption === 'g' && <GroundTiesG mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} livePaletteRef={livePaletteRef} palette={palette} />}
-        {showBackgroundArt && shapeOption === 'f' && <SideCloudsF mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} livePaletteRef={livePaletteRef} palette={palette} />}
+        {(showBackgroundArt || mode === 'levels') && shapeOption === 'f' && <SideCloudsF mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && backgroundOption === 'rings' && <BackgroundRingsD baseColor={palette.background} emissiveColor={palette.secondaryColor} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} spawnIntervalRef={spawnIntervalRef} inhaleSecondsRef={inhaleSecondsRef} exhaleSecondsRef={exhaleSecondsRef} paceProgressRef={ringPaceProgressRef} livePaletteRef={livePaletteRef} />}
         {showBackgroundArt && backgroundOption === 'rings' && <RingParticlesD textColor={palette.textColor} secondaryColor={palette.secondaryColor} tertiaryColor={palette.tertiaryColor} primaryColor={palette.primaryColor} paceProgressRef={ringPaceProgressRef} breathPhaseRef={breathPhaseRef} gatesEnabledRef={gatesEnabledRef} isBoxBreathing={mode === 'box'} boxPhaseRef={boxPhaseRef} boxProgressRef={boxProgressRef} livePaletteRef={livePaletteRef} paceArtFadeRef={paceArtFadeRef} />}
         {mode === 'slowing' && !isAmbientArt(shapeOption) && !usesCubeFlow(shapeOption) && <PacedBreathCountStarter gatesEnabledRef={gatesEnabledRef} breathPhaseRef={breathPhaseRef} onStart={handlePacedCountStart} />}
@@ -2827,6 +2845,7 @@ export default function App() {
         {hasGates && mode !== 'box' && shapeOption !== 'h' && shapeOption !== 'i' && shapeOption !== 'j' && (
           <GatesComponent
             palette={palette}
+            landscapeIndexRef={landscapeIndexRef}
             rightVal={rightVal}
             gatesEnabledRef={gatesEnabledRef}
             spawnIntervalRef={spawnIntervalRef}
@@ -2851,6 +2870,7 @@ export default function App() {
             emissiveColor={palette.primaryColor}
             onFirstGate={handleBBFirstGate}
             onLastGate={handleBBLastGate}
+            landscapeIndexRef={landscapeIndexRef}
             holdFlareRef={holdFlareRef}
             livePaletteRef={livePaletteRef}
             boxPhaseRef={boxPhaseRef}

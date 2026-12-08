@@ -5,7 +5,7 @@ _Moved out of CLAUDE.md on 2026-11-10. Detail reference: read when working on th
 ## Morph material
 - Base color: `palette.tertiaryColor` (active Teal Palette: `#276d8c` blue-teal)
 - Emissive color: `palette.primaryColor` (active Teal Palette: `#8db1a1` sage green)
-- Fresnel inner glow via `onBeforeCompile` shader injection — masks `totalEmissiveRadiance` using inverse Fresnel factor, creating a center glow that fades toward edges. The `pow` base is `clamp(1.0 - dot(N, V), 0.0, 1.0)`: an unclamped base can go a hair negative where the surface faces the camera, giving NaN on mobile GPUs, which Bloom spreads into a one-frame full-screen white blink (same in MorphA and cubeMaterialB)
+- Fresnel inner glow via `onBeforeCompile` shader injection — masks `totalEmissiveRadiance` using inverse Fresnel factor, creating a center glow that fades toward edges. The `pow` base is `clamp(1.0 - dot(N, V), 1e-4, 1.0)` and power 0 skips the `pow` (fr = 1): an unclamped base can go a hair negative, and a base of exactly 0 with power 0 (`pow(0, 0)` = exp2(0 × −∞)) is NaN on mobile GPUs. Bloom spreads one NaN pixel into a full-screen blink. The flat-shaded cube Morph (power 0 at Exhale) and the cube targets/landscape (always power 0) hit the zero base on the camera axis (same guard in MorphA, MorphC and cubeMaterialB)
 - Bloom post-processing (luminanceThreshold 0.2, intensity 1.5)
 
 ## Gate behavior
