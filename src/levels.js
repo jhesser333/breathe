@@ -12,9 +12,13 @@ export const LEVELS = [
 // (box px from the top = 80, in the gap between the tracks; see LevelHint).
 export const HINT_GAP_BOTTOM = 212   // 136 + ~2 cm (76 CSS px) higher
 export const WAKE_BREATHS = 2          // breaths to wake the world (Blow on the Mic: the mic check's own blows)
-export const WAKE_CUE_BREATHS = 3     // Inhale/Exhale words at full for this many breaths...
-export const WAKE_WORD_FADE_STEP = 0.25 // ...then each breath's words this much fainter (0.75, 0.5, 0.25)
+// The Inhale/Exhale words' level for each Breathe breath (0 after the list).
+// Repeat rounds (back from Sync): words on the first breath only. Being still
+// (the cue's reminder) brings them back with the cue.
+export const WAKE_WORD_LEVELS = [1, 0.5, 0.1]
+export const WAKE_WORD_LEVELS_REPEAT = [1]
 export const WAKE_LEVEL_BREATHS = 5    // Breathe ends after this many breaths (the bloom is done after WAKE_BREATHS)
+export const WAKE_LEVEL_BREATHS_REPEAT = 3   // ...on repeat rounds (back from Sync)
 // The words (Breathe; Sync uses the fades): a word is triggered when the breath
 // reaches the end (WORD_END_HIGH / LOW) or turns back from it, shows
 // WORD_DELAY_MS later, eases in over WORD_FADE_IN_S, and once in and the
@@ -43,7 +47,8 @@ export const SETTLE_TURN_DEG = 3
 
 // Count
 export const COUNT_CYCLES = 1          // 5-breath cycles to complete the level (5 breaths)
-export const COUNT_NEXT_MS = 4000      // last cycle's fall starts -> the next level's dot lights
+// (Count's last cycleDone, breath 5's Exhale, starts Sync at once: its header
+// shows over that exhale and the next inhale is Sync's piece 1.)
 
 // Sync: the bell and pace rings at 6 s in / 6 s out, starting on the
 // user's next inhale (a turnaround past PACE_DEADBAND). The 3D scene loses
@@ -82,16 +87,20 @@ export const OUTRO_END_EARLY_MS = 100
 // Each new round moves to the next art (Levels always starts on the first);
 // the palette changes only when the cycle comes back to the first art.
 export const LEVEL_ART_CYCLE = ['d', 'b', 'f']   // Morphing Sphere, Morphing Cube, Hot Air Balloon
+// The art swap is veiled: the art fades out (to the background) over
+// ART_FADE_OUT_S ending as the swap happens, and the new one fades in over
+// ART_FADE_IN_S while the camera glides.
+export const ART_FADE_OUT_S = 1
+export const ART_FADE_IN_S = 2
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots
 // The control cue (Touch ring, Tilt phone, slider comet): full as Breathe
 // starts (and through Tilt's Exhale-first step), then every inhale start after
-// the first lowers it CUE_BREATHE_STEP, so it's gone as Breathe's last breath
-// begins, before Count. Still for CUE_REMIND_MS while it's below full (any
+// the first lowers it 1 / (Breathe's breaths - 1), so it's gone as Breathe's
+// last breath begins, before Count. Still for CUE_REMIND_MS while it's below full (any
 // level, Sync too) brings it back at full; moving again, it fades out over
 // CUE_RETURN_BREATHS inhale starts.
-export const CUE_BREATHE_STEP = 1 / (WAKE_LEVEL_BREATHS - 1)
 export const CUE_RETURN_BREATHS = 2
 export const CUE_REMIND_MS = 3000
 export const CUE_DEADBAND = 0.08       // inhale-start detection for the cue's breath count

@@ -68,6 +68,7 @@ export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, 
   // phase (Inhale 0->1, Exhale 1->0) and its crossing is the following Hold.
   const seriesRef = useRef({ type: 'inhale', spawnTime: 0, interval: 1, arrived: true })
 
+  const kindBaseRef = useRef(null)   // first targets are cubes (gateKindFor)
   useFrame((state, delta) => {
     const now = state.clock.elapsedTime
     const live = livePaletteRef && livePaletteRef.current
@@ -79,7 +80,7 @@ export default function GatesBoxBreathingB({ gatesEnabledRef, spawnIntervalRef, 
       const speed = Math.abs(SPAWN_Z) / spawnIntervalRef.current
       const spacing = N > 1 ? Math.abs(SPAWN_Z) / (N - 1) : 0
       seriesRef.current = { type, spawnTime: now, interval: spawnIntervalRef.current, arrived: false }
-      const kind = gateKindFor(landscapeIndexRef)   // the shape follows the landscape (gateShapesB)
+      const kind = gateKindFor(landscapeIndexRef, kindBaseRef)   // the shape follows the landscape (gateShapesB)
       for (let i = 0; i < N; i++) {
         const spawnZ = SPAWN_Z - i * spacing
         const idx = ss.findIndex(s => !s.active)

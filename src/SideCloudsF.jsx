@@ -43,7 +43,17 @@ const EXHALE_SPEED_MULT = 2
 const EXHALE_VEL_MIN = 0.05
 const SPEED_SMOOTH_S = 0.8
 
-const makeSlot = () => ({ active: false, side: 1, z: 0, born: 0, cloud: makeCloud() })
+// Ambient drift: each cloud wanders slowly left and right on its own, a sine
+// of random amplitude (WANDER_AMP, units) and period (WANDER_PERIOD_S), at a
+// random phase, on top of the slider's slide.
+const WANDER_AMP = [1.5, 4]
+const WANDER_PERIOD_S = [12, 30]
+const rand = ([a, b]) => a + Math.random() * (b - a)
+
+const makeSlot = () => ({
+  active: false, side: 1, z: 0, born: 0, cloud: makeCloud(),
+  wanderAmp: rand(WANDER_AMP), wanderPeriod: rand(WANDER_PERIOD_S), wanderPhase: Math.random() * 2 * Math.PI,
+})
 
 export default function SideCloudsF({ mode, spawnIntervalRef, leftVal, gatesEnabledRef, livePaletteRef, palette }) {
   const slots = useRef(Array.from({ length: POOL }, makeSlot))
@@ -153,7 +163,8 @@ export default function SideCloudsF({ mode, spawnIntervalRef, leftVal, gatesEnab
 
       const depthFrac = THREE.MathUtils.clamp((DESPAWN_Z - o.z) / (DESPAWN_Z - SPAWN_Z), 0, 1)
       const v = lvAt(now - depthFrac * SLIDE_DELAY_S)
-      g.position.set(o.side * THREE.MathUtils.lerp(EXHALE_X, INHALE_X, v), Y, o.z)
+      const wander = o.wanderAmp * Math.sin(o.wanderPhase + 2 * Math.PI * now / o.wanderPeriod)
+      g.position.set(o.side * THREE.MathUtils.lerp(EXHALE_X, INHALE_X, v) + wander, Y, o.z)
 
       const m = materials[i]
       m.opacity = SIDE_OPACITY * hideFade * THREE.MathUtils.smoothstep((now - o.born) / FADE_S, 0, 1)

@@ -183,6 +183,7 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
   const wasEnabled = useRef(false)
   const preSeedRef = useRef({ elapsed: 0, needsInitial: true })
 
+  const kindBaseRef = useRef(null)   // first targets are cubes (gateKindFor)
   useFrame((state, delta) => {
     const now = state.clock.elapsedTime
     const live = livePaletteRef && livePaletteRef.current
@@ -196,7 +197,7 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
       slot.z = gateBZ
       slot.speed = speed
       slot.active = true
-      slot.kind = gateKindFor(landscapeIndexRef)   // the shape follows the landscape (gateShapesB)
+      slot.kind = gateKindFor(landscapeIndexRef, kindBaseRef)   // the shape follows the landscape (gateShapesB)
     }
 
     const spawnA = () => {
@@ -209,7 +210,7 @@ export default function GatesB({ gatesEnabledRef, spawnIntervalRef, gateColor, e
       slot.z = SPAWN_Z
       slot.speed = speed
       slot.active = true
-      slot.kind = gateKindFor(landscapeIndexRef)
+      slot.kind = gateKindFor(landscapeIndexRef, kindBaseRef)
       spawnB(speed)
     }
 

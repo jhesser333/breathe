@@ -8,19 +8,22 @@ import { makeTetraGeometry } from './breathCountB'
 // breath tracker, palette change, count events, material), with its own 7
 // sets fitted to the envelope's Inhale ellipsoid (so they'd fit inside it),
 // shown the Morphing Sphere's way (MorphC): faint ghosts of the pieces to
-// come, a flash as each is counted, and a tumbling fall after the 5th.
+// come, a flash as each is counted; after the 5th, the set parts sideways
+// (2 pieces one way, 3 the other) so the descending balloon passes between.
 //
 // Layouts are in world units, relative to the count group's center. MorphF
 // moves that group (scale 1, not parented to the balloon) to hang below the
-// basket and passes its y to update(), so falling pieces leave it behind.
+// basket and passes its y to update(), so parting pieces stay where they are
+// in the world while the balloon moves.
 
 export const COUNT = 5
 const FIT_MARGIN = 0.02                  // fraction of the envelope kept clear
 const GROW_START = 0.25
 const LOCK_AT = 0.98
 const REVERSAL_DEADBAND = 0.08
-const MAX_ALPHA = 0.5
-const EMISSIVE = 4
+// In the basket's color (the live primary), normal blending.
+const MAX_ALPHA = 0.7
+const EMISSIVE = 0.5
 // Appear (MorphC's flash): from its ghost up to opacity 1 over UP, held for
 // HOLD, then eased down to its max alpha over DOWN; the glow rises from the
 // ghost's to EMISSIVE over UP.
@@ -36,19 +39,18 @@ const GHOST_EMISSIVE = 0.25              // x EMISSIVE
 const GHOST_PULSE_GAIN = 1.2             // the next piece rises to GHOST_ALPHA x (1 + this)
 const GHOST_PULSE_S = 2.4
 const GHOST_FADE_S = 1.5
-// Fall (MorphC's): after breath 5's Exhale starts, pieces drop one by one
-// (FALL_STAGGER_S apart), straight down in world space, tumbling, at their
-// alpha for FALL_HOLD_S, then fade over FALL_FADE_S. FALL_SPEED_SCALE: these
-// pieces are ~3x the Sphere's, so they fall that much faster.
-const FALL_STAGGER_S = 0.2
+// Parting (in place of MorphC's fall): after breath 5's Exhale starts, the
+// pieces move off one by one (FALL_STAGGER_S apart), sideways in world X, 2
+// to one side and 3 to the other (random which), staying at their world
+// height so the descending balloon passes between them. Each eases up to
+// PART_X_SPEED over PART_EASE_S, tumbling, at its alpha for FALL_HOLD_S, then
+// fades over FALL_FADE_S.
+const FALL_STAGGER_S = 0.1
 const FALL_HOLD_S = 2
 const FALL_FADE_S = 1
-const FALL_SPEED_SCALE = 3
-const FALL_Y_SPEED = 0.6 * 1.5 * FALL_SPEED_SCALE   // MorphC's BREATH_FALL_Y_SPEED x scale
+const PART_X_SPEED = 5
+const PART_EASE_S = 0.3
 const TUMBLE_SPEED = [0.125, 0.3125]                 // rad/s per axis (MorphC's BREATH_SPIN_SPEED)
-// Alpha scales by REF_LUMINANCE / the live secondary's luminance (capped at
-// 1), as in breathCountB, so lighter secondaries don't read as solid blocks.
-const REF_LUMINANCE = 0.035
 
 // Sets take turns, one per 5-breath group, in this order.
 const NEST_SPHERE_SET = 0   // nested spheres (envelope-shaped)
@@ -236,7 +238,7 @@ function makeSpin(set) {
 const makePieceState = () => ({
   grow: 0, appearStart: null, from: { o: 0, e: 0 },
   spinStart: null, spin: null, angle: [0, 0, 0],
-  fallStart: null, fallY0: null, fallOpacity: 0, tumble: null,
+  fallStart: null, fallY0: null, fallOpacity: 0, tumble: null, side: 1,
 })
 const randTumble = () => [0, 1, 2].map(() => randSpin(TUMBLE_SPEED))
 
@@ -249,16 +251,12 @@ export function useBreathCountF(palette, inhaleHalf) {
   const fit = useMemo(() => makeFit(E), [E])
   const pieceRefs = useMemo(() => Array.from({ length: total }, () => ({ current: null })), [total])
   const materials = useMemo(() => Array.from({ length: total }, () => new THREE.MeshStandardMaterial({
-    color: new THREE.Color(palette.secondaryColor),
-    emissive: new THREE.Color(palette.secondaryColor),
+    color: new THREE.Color(palette.primaryColor),
+    emissive: new THREE.Color(palette.primaryColor),
     emissiveIntensity: EMISSIVE,
-    roughness: 1,
-    metalness: 0,
     transparent: true,
     opacity: 0,
-    blending: THREE.AdditiveBlending,
     depthWrite: false,
-    depthTest: false,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [total])
   const sphereGeometry = useMemo(() => new THREE.SphereGeometry(1, 32, 16), [])
@@ -375,6 +373,11 @@ export function useBreathCountF(palette, inhaleHalf) {
           shuffle(order)
         }
         order.forEach((k, pos) => { pieceStateRef.current[base + k].fallStart = now + pos * FALL_STAGGER_S })
+        // Sides: 2 pieces one way, 3 the other (random pieces, random side).
+        const sides = [0, 1, 2, 3, 4]
+        shuffle(sides)
+        const twoSide = Math.random() < 0.5 ? -1 : 1
+        sides.forEach((k, pos) => { pieceStateRef.current[base + k].side = pos < 2 ? twoSide : -twoSide })
         st.palettePending = true
         if (onBreathCountEvent) onBreathCountEvent('cycleDone', st.cycle)
         st.cycle += 1
@@ -383,12 +386,10 @@ export function useBreathCountF(palette, inhaleHalf) {
       }
     }
 
-    // Max alpha: dimmed by the live secondary's luminance (as breathCountB).
-    let maxA = MAX_ALPHA
+    // The basket's color (the live primary).
+    const maxA = MAX_ALPHA
     if (livePaletteRef && livePaletteRef.current) {
-      const c = livePaletteRef.current.secondary
-      const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b   // live colors are linear
-      maxA = MAX_ALPHA * Math.min(1, REF_LUMINANCE / Math.max(lum, 1e-4))
+      const c = livePaletteRef.current.primary
       materials.forEach((m) => { m.color.copy(c); m.emissive.copy(c) })
     }
 
@@ -413,6 +414,7 @@ export function useBreathCountF(palette, inhaleHalf) {
       let o = 0
       let e = EMISSIVE
       let yOff = 0
+      let xOff = 0
       if (ps.appearStart !== null) {
         const t = now - ps.appearStart
         if (t < APPEAR_FLASH_UP_S) o = THREE.MathUtils.lerp(ps.from.o, 1, smooth(t / APPEAR_FLASH_UP_S))
@@ -431,13 +433,15 @@ export function useBreathCountF(palette, inhaleHalf) {
         const ft = now - ps.fallStart
         if (ft >= FALL_HOLD_S + FALL_FADE_S) { resetPiece(i); continue }
         o = ps.fallOpacity * (ft < FALL_HOLD_S ? 1 : 1 - smooth((ft - FALL_HOLD_S) / FALL_FADE_S))
-        yOff = ps.fallY0 - groupY - FALL_Y_SPEED * ft
+        yOff = ps.fallY0 - groupY   // stays at its world height
+        const dist = ft < PART_EASE_S ? PART_X_SPEED * ft * ft / (2 * PART_EASE_S) : PART_X_SPEED * (ft - PART_EASE_S / 2)
+        xOff = ps.side * dist
       }
       m.opacity = o
       m.emissiveIntensity = e
       p.visible = o > 0.001
       if (!p.visible) continue
-      p.position.set(b.x, b.y + yOff, b.z)
+      p.position.set(b.x + xOff, b.y + yOff, b.z)
       // Spin eases up from still; the fall adds a tumble.
       if (ps.spin && ps.spinStart !== null) {
         const f = smooth((now - ps.spinStart) / SPIN_EASE_IN_S)

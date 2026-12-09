@@ -59,9 +59,9 @@ import MicCheck from './MicCheck'
 import { LevelHint, LevelBadge, LevelWords } from './LevelHint'
 import {
   LEVELS, WAKE_BREATHS, WAKE_STROKE, WAKE_TILT_STROKE_DEG, WAKE_DIM_BG, WAKE_PROGRESS_CAP, WAKE_BLOOM_S, WAKE_NEXT_MS,
-  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_BREATHE_STEP, CUE_RETURN_BREATHS, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_CUE_BREATHS, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, COUNT_NEXT_MS, SYNC_CYCLES, SYNC_ART_FADE_S, OUTRO_END_EARLY_MS, LEVEL_ART_CYCLE,
+  TILT_MARGIN, TILT_MIN_SPAN_DEG, LEVEL_NAME_SHOW_MS, CUE_RETURN_BREATHS, CUE_REMIND_MS, CUE_DEADBAND, CUE_FLIP_HIGH, CUE_FLIP_LOW, WAKE_WORD_LEVELS, WAKE_WORD_LEVELS_REPEAT, WAKE_LEVEL_BREATHS_REPEAT, HINT_GAP_BOTTOM, TILT_MOVE_DEG, TILT_SETTLE_ABOVE, SETTLE_TURN_DEG, COUNT_CYCLES, SYNC_CYCLES, SYNC_ART_FADE_S, OUTRO_END_EARLY_MS, LEVEL_ART_CYCLE, ART_FADE_OUT_S, ART_FADE_IN_S,
   PACE_DEADBAND, SYNC_INHALE_S, SYNC_EXHALE_S, SYNC_TOLERANCE, SYNC_SMOOTH_S, SYNC_DESAT_MAX, SYNC_DRAIN_S, SYNC_RECOVER_S, SYNC_TIME_SLOP_S, SYNC_TIME_SAMPLES, SYNC_VALUE_SLOP,
-  SYNC_WORD_BREATHS, SYNC_WORD_SHOW_FRAC, WAKE_WORD_FADE_STEP, WAKE_LEVEL_BREATHS, WORD_END_HIGH, WORD_END_LOW, WORD_DELAY_MS, WORD_FADE_IN_S, WORD_FADE_OUT_S,
+  SYNC_WORD_BREATHS, SYNC_WORD_SHOW_FRAC, WAKE_LEVEL_BREATHS, WORD_END_HIGH, WORD_END_LOW, WORD_DELAY_MS, WORD_FADE_IN_S, WORD_FADE_OUT_S,
 } from './levels'
 
 const navPillStyle = {
@@ -178,16 +178,24 @@ const LABEL_DIM_OPACITY = 0.5   // label opacity in its tertiary state (1 when l
 const LABEL_GLOW_MULT = 10      // lit label's primary-color glow strength (text-shadow blur px per layer)
 // The lit label's glow pulses: its strength eases (cosine) from 1x up to
 // LABEL_PULSE_MAX x and back every LABEL_PULSE_S, for as long as it's lit.
-const LABEL_PULSE_S = 1
-const LABEL_PULSE_MAX = 2
+const LABEL_PULSE_S = 2
+const LABEL_PULSE_MAX = 10
 const _labelColor = new THREE.Color()
 // Stacked primary-color glow at alpha a, strength m (1 = the plain glow): a
 // second copy of the layers at a*(m-1) adds the extra, since shadows add up.
 function labelGlow(rgb, a, m) {
   const g = LABEL_GLOW_MULT
   const layers = (x) => `0 0 ${g}px rgba(${rgb}, ${x.toFixed(3)}), 0 0 ${2 * g}px rgba(${rgb}, ${x.toFixed(3)}), 0 0 ${4 * g}px rgba(${rgb}, ${(0.75 * x).toFixed(3)})`
-  const extra = a * (m - 1)
-  return extra > 0.001 ? `${layers(a)}, ${layers(extra)}` : layers(a)
+  // The extra (a*(m-1)) as copies of at most alpha 1 each, since an rgba
+  // alpha over 1 clamps and wouldn't add any more glow.
+  let extra = a * (m - 1)
+  const parts = [layers(a)]
+  while (extra > 0.001) {
+    const x = Math.min(1, extra)
+    parts.push(layers(x))
+    extra -= x
+  }
+  return parts.join(', ')
 }
 
 // Levels' Sync: the 3D render's saturation follows syncDesatRef (0 = full
@@ -1458,6 +1466,20 @@ export default function App() {
     ended: false,   // Breathe: all its breaths done, Count on its way
   })
   const levelRef = useRef(newLevelState())
+  // Levels' art veil: a background-colored layer over the 3D scene (under the
+  // UI) that fades the art out before the round's art swap and back in after
+  // (ART_FADE_*). { from, to, at, s } while fading; its opacity in artVeilOpRef.
+  const artVeilRef = useRef(null)
+  const artVeilOpRef = useRef(0)
+  const artVeilDivRef = useRef(null)
+  const fadeArtVeil = useCallback((to, s) => {
+    artVeilRef.current = { from: artVeilOpRef.current, to, at: performance.now(), s }
+  }, [])
+  const clearArtVeil = useCallback(() => {
+    artVeilRef.current = null
+    artVeilOpRef.current = 0
+    if (artVeilDivRef.current) artVeilDivRef.current.style.opacity = '0'
+  }, [])
   const levelTimersRef = useRef([])
   const [levelIndex, setLevelIndex] = useState(-1)
   const [levelNameVisible, setLevelNameVisible] = useState(false)
@@ -1566,7 +1588,10 @@ export default function App() {
     fadeLevelWord('inhale')
     fadeLevelWord('exhale')
     levelLater(() => finishOutroRef.current?.(), Math.max(0, d * 1000 - OUTRO_END_EARLY_MS))
-  }, [startPaletteLerpTo, fadeLevelWord, levelLater])
+    // The art fades out (the veil in) over ART_FADE_OUT_S, ending at the swap.
+    const veilS = Math.min(ART_FADE_OUT_S, Math.max(0.05, d - OUTRO_END_EARLY_MS / 1000))
+    levelLater(() => fadeArtVeil(1, veilS), Math.max(0, d * 1000 - OUTRO_END_EARLY_MS - veilS * 1000))
+  }, [startPaletteLerpTo, fadeLevelWord, levelLater, fadeArtVeil])
   const finishOutroRef = useRef(null)
   const finishOutro = useCallback(() => {
     const old = levelRef.current
@@ -1601,7 +1626,10 @@ export default function App() {
     }
     levelRef.current = L
     startLevel(0)
-  }, [clearLevelTimers, startLevel])
+    // The new art fades in (the veil out) while the camera glides (CameraRig).
+    if (artVeilRef.current && artVeilRef.current.to === 1) artVeilOpRef.current = 1
+    fadeArtVeil(0, ART_FADE_IN_S)
+  }, [clearLevelTimers, startLevel, fadeArtVeil])
   finishOutroRef.current = finishOutro
 
   // Each frame while Levels runs: Wake's breath detection and bloom, its
@@ -1618,6 +1646,8 @@ export default function App() {
       const b = breathRef.current
       const now = performance.now()
       const beta = control === 'tilt' ? getTiltBeta() : null
+      // Breathe's length: shorter on repeat rounds (back from Sync).
+      const levelBreaths = levelRoundRef.current > 0 ? WAKE_LEVEL_BREATHS_REPEAT : WAKE_LEVEL_BREATHS
       // Tilt: moving the phone counts as movement even outside the range.
       // (Over TILT_MOVE_DEG, so a hand's small shake doesn't keep hiding the cue.)
       if (beta !== null && (L.lastBeta === null || Math.abs(beta - L.lastBeta) > TILT_MOVE_DEG)) {
@@ -1630,6 +1660,14 @@ export default function App() {
       if (redimming) {
         const t = THREE.MathUtils.smootherstep((now - L.redim.at) / (L.redim.s * 1000), 0, 1)
         livePaletteRef.current.background.lerpColors(L.redim.from, dim, t)
+      }
+      // The art veil (beginOutro / finishOutro), smoothstepped.
+      if (artVeilRef.current) {
+        const v = artVeilRef.current
+        const t = Math.min(1, (now - v.at) / (v.s * 1000))
+        artVeilOpRef.current = v.from + (v.to - v.from) * THREE.MathUtils.smoothstep(t, 0, 1)
+        if (t >= 1) artVeilRef.current = null
+        if (artVeilDivRef.current) artVeilDivRef.current.style.opacity = artVeilOpRef.current.toFixed(3)
       }
       // Sync's outro: the pace rings fade out over the last Exhale.
       if (L.outro) paceArtOutRef.current = 1 - THREE.MathUtils.smoothstep((now - L.outro.at) / (L.outro.s * 1000), 0, 1)
@@ -1693,53 +1731,12 @@ export default function App() {
               if (control !== 'blow' && L.p - L.lastLevel > 0.02) { L.lastLevel = L.p; audioRef.current.setMasterLevel(L.p, 0.3) }
               if (control !== 'blow' && L.breaths >= WAKE_BREATHS) finishWake()
             }
-            if (control !== 'blow' && L.breaths >= WAKE_LEVEL_BREATHS) {
+            if (control !== 'blow' && L.breaths >= levelBreaths) {
               L.ended = true
               levelLater(() => startLevel(1), WAKE_NEXT_MS)
             }
           }
           if (L.done) L.p = Math.max(L.p, Math.min(1, WAKE_PROGRESS_CAP + (1 - WAKE_PROGRESS_CAP) * (now - L.doneAt) / (WAKE_BLOOM_S * 1000)))
-          // The words (WORD_* in levels.js): reaching an end (or turning back
-          // from it) brings that end's word WORD_DELAY_MS later, easing in;
-          // once in and the breath has left that end, it eases out. Full for
-          // WAKE_CUE_BREATHS breaths, then a step fainter each breath.
-          if (control !== 'blow' && L.settle === 'off') {
-            const W = L.w
-            const levelFor = (n) => (n < WAKE_CUE_BREATHS ? 1 : Math.max(0, 1 - (n - WAKE_CUE_BREATHS + 1) * WAKE_WORD_FADE_STEP))
-            const fire = (end) => {
-              W.end = end
-              W.hi = b
-              W.lo = b
-              const word = end === 'top' ? 'exhale' : 'inhale'
-              const op = L.ended ? 0 : levelFor(L.breaths)
-              W.pending = op > 0 ? { word, op, at: Math.max(now + WORD_DELAY_MS, L.wordsAt) } : null
-            }
-            if (W.end === null) fire('bottom')   // the start (or the Tilt step's end): "Inhale" next
-            else if (W.end === 'bottom') {
-              W.hi = Math.max(W.hi, b)
-              W.lo = Math.min(W.lo, b)
-              if (b >= WORD_END_HIGH || (W.hi - W.lo >= WAKE_STROKE && W.hi - b > CUE_DEADBAND)) fire('top')
-            } else {
-              W.hi = Math.max(W.hi, b)
-              W.lo = Math.min(W.lo, b)
-              if (b <= WORD_END_LOW || (W.hi - W.lo >= WAKE_STROKE && b - W.lo > CUE_DEADBAND)) fire('bottom')
-            }
-            if (W.pending && now >= W.pending.at) {
-              const { word, op } = W.pending
-              W.pending = null
-              const other = word === 'inhale' ? 'exhale' : 'inhale'
-              if (W[other].state === 'in') { W[other].state = 'out'; fadeLevelWord(other) }
-              W[word] = { state: 'in', inAt: now }
-              showLevelWord(word, op)
-            }
-            for (const word of ['inhale', 'exhale']) {
-              if (W[word].state !== 'in' || now - W[word].inAt < WORD_FADE_IN_S * 1000) continue
-              // Left its end: the other end reached, or moved off by the deadband.
-              const mine = word === 'inhale' ? 'bottom' : 'top'
-              const left = W.end !== mine || (word === 'inhale' ? b - W.lo > CUE_DEADBAND : W.hi - b > CUE_DEADBAND)
-              if (left) { W[word].state = 'out'; fadeLevelWord(word) }
-            }
-          }
         }
         if (!redimming && (!paletteLerpRef.current || paletteLerpRef.current.skipBackground)) {
           full.set(BREATH_CYCLE_PALETTES[L.paletteIndex].background)
@@ -1754,6 +1751,61 @@ export default function App() {
           live.secondary.lerpColors(L.palFrom.secondary, full.set(to.secondaryColor), L.p)
           live.text.lerpColors(L.palFrom.text, full.set(to.textColor), L.p)
           if (L.p >= 1) { paletteCycleIndexRef.current = L.paletteIndex; L.palFrom = null }
+        }
+      }
+      // The words (WORD_* in levels.js): reaching an end (or turning back
+      // from it) brings that end's word WORD_DELAY_MS later, easing in; once
+      // in and the breath has left that end, it eases out. In Breathe each
+      // breath's level is WAKE_WORD_LEVELS (repeat rounds: _REPEAT). Being
+      // still (the cue's reminder) brings them back with the cue, in Breathe,
+      // Count and Sync before its pace (whose bells then bring their own).
+      const wordsLive = control !== 'blow' && L.settle === 'off' && !redimming &&
+        (L.id === 'wake' || L.id === 'count' || (L.id === 'sync' && !L.paceStarted))
+      if (!wordsLive) L.w.remind = false
+      else {
+        const W = L.w
+        const levelFor = (n) => {
+          const list = levelRoundRef.current > 0 ? WAKE_WORD_LEVELS_REPEAT : WAKE_WORD_LEVELS
+          return n < list.length ? list[n] : 0
+        }
+        const wordOp = () => Math.max(L.id === 'wake' && !L.ended ? levelFor(L.breaths) : 0, L.cue.returning ? L.cue.opacity : 0)
+        const fire = (end) => {
+          W.end = end
+          W.hi = b
+          W.lo = b
+          const word = end === 'top' ? 'exhale' : 'inhale'
+          const op = wordOp()
+          W.pending = op > 0 ? { word, op, at: Math.max(now + WORD_DELAY_MS, L.wordsAt) } : null
+        }
+        if (W.end === null) fire('bottom')   // the start (or the Tilt step's end): "Inhale" next
+        else if (W.end === 'bottom') {
+          W.hi = Math.max(W.hi, b)
+          W.lo = Math.min(W.lo, b)
+          if (b >= WORD_END_HIGH || (W.hi - W.lo >= WAKE_STROKE && W.hi - b > CUE_DEADBAND)) fire('top')
+        } else {
+          W.hi = Math.max(W.hi, b)
+          W.lo = Math.min(W.lo, b)
+          if (b <= WORD_END_LOW || (W.hi - W.lo >= WAKE_STROKE && b - W.lo > CUE_DEADBAND)) fire('bottom')
+        }
+        // The reminder just fired: the word for the end the breath is at, now.
+        if (W.remind) {
+          W.remind = false
+          W.pending = { word: W.end === 'top' ? 'exhale' : 'inhale', op: 1, at: now }
+        }
+        if (W.pending && now >= W.pending.at) {
+          const { word, op } = W.pending
+          W.pending = null
+          const other = word === 'inhale' ? 'exhale' : 'inhale'
+          if (W[other].state === 'in') { W[other].state = 'out'; fadeLevelWord(other) }
+          W[word] = { state: 'in', inAt: now }
+          showLevelWord(word, op)
+        }
+        for (const word of ['inhale', 'exhale']) {
+          if (W[word].state !== 'in' || now - W[word].inAt < WORD_FADE_IN_S * 1000) continue
+          // Left its end: the other end reached, or moved off by the deadband.
+          const mine = word === 'inhale' ? 'bottom' : 'top'
+          const left = W.end !== mine || (word === 'inhale' ? b - W.lo > CUE_DEADBAND : W.hi - b > CUE_DEADBAND)
+          if (left) { W[word].state = 'out'; fadeLevelWord(word) }
         }
       }
       // The slider labels (getLabelPhase): the end to breathe toward next.
@@ -1887,13 +1939,14 @@ export default function App() {
           } else if (L.id === 'wake') {
             // Breathe: a step down each breath after the first.
             if (!cue.started) cue.started = true
-            else cue.opacity = Math.max(0, cue.opacity - CUE_BREATHE_STEP)
+            else cue.opacity = Math.max(0, cue.opacity - 1 / (levelBreaths - 1))
           }
         }
         // Reminder: still too long while it's below full (any level, Sync too).
         if (cue.opacity < 1 && Date.now() - lastMoveTime.current >= CUE_REMIND_MS) {
           cue.opacity = 1
           cue.returning = true
+          L.w.remind = true   // the words come back with it (the words block)
         }
         // Hysteresis, so it doesn't flip back and forth around the middle.
         const lastDir = L.hintDir || 'up'
@@ -1930,8 +1983,8 @@ export default function App() {
   // a cycle's pieces go away (breath 5's Exhale). Each text shows on its
   // breath and fades out on the next one.
   const handleBreathCountEvent = useCallback((type, cycle, n) => {
-    // Levels' Count: complete as its last cycle's pieces fall. The next dot (Sync) lights once the fall has played;
-    // the count carries on.
+    // Levels' Count: complete as its last cycle's pieces fall, and Sync starts
+    // at once (its header over that exhale, the next inhale its piece 1).
     const L = levelRef.current
     if (L.id === 'count' || L.id === 'sync') {
       if (type === 'cycleDone' && !L.levelDone) {
@@ -1939,7 +1992,13 @@ export default function App() {
         if (L.id === 'count' && L.cycles >= COUNT_CYCLES) {
           L.levelDone = true
           countHoldRef.current = true   // no new pieces until Sync's pace starts
-          levelLater(() => startLevel(2), COUNT_NEXT_MS)
+          // Sync starts now, on breath 5's Exhale: its dot, header and resting
+          // pace rings show over this exhale, and the pace starts on the next
+          // inhale, which counts as Sync's piece 1 (no breath in between).
+          startLevel(2)
+          L.syncIntro = 'shown'
+          pacePreviewRef.current = true
+          revealLevel(2)
         } else if (L.id === 'sync' && L.cycles >= SYNC_CYCLES) {
           // Sync done: no next set (ghosts or pieces); back to Breathe over
           // the pace's next Exhale (the Levels loop, beginOutro).
@@ -1972,7 +2031,7 @@ export default function App() {
         ct.active = false
       }
     }
-  }, [showCountText, hideCountText, tutorialGoBlank, levelLater, startLevel])
+  }, [showCountText, hideCountText, tutorialGoBlank, levelLater, startLevel, revealLevel])
 
   const handlePacedPhase = useCallback((phase) => {
     const stage = pacedCueStageRef.current
@@ -2487,6 +2546,7 @@ export default function App() {
     tutorialRef.current = newTutorialState()
     clearLevelTimers()
     levelRef.current = newLevelState()
+    clearArtVeil()
     levelLabelRef.current = newLabelTrack()
     pacePreviewRef.current = false
     paceArtOutRef.current = 1
@@ -2681,6 +2741,7 @@ export default function App() {
     tutorialRef.current = newTutorialState()
     clearLevelTimers()
     levelRef.current = newLevelState()
+    clearArtVeil()
     levelLabelRef.current = newLabelTrack()
     pacePreviewRef.current = false
     paceArtOutRef.current = 1
@@ -2925,6 +2986,11 @@ export default function App() {
         )}
       </Canvas>
       <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+        {/* Levels' art veil: fades the art out and in around a round's art swap */}
+        <div ref={artVeilDivRef} style={{
+          position: 'absolute', inset: 0, background: 'var(--live-bg-color, ' + palette.background + ')',
+          opacity: 0, pointerEvents: 'none',
+        }} />
         {/* Blank-background start: covers the scene until revealScene */}
         <div style={{
           position: 'absolute', inset: 0, background: 'var(--live-bg-color, ' + palette.background + ')',

@@ -29,6 +29,12 @@ const INHALE_BASKET_Y = 6
 const EXHALE_ENVELOPE_SCALE = [0.3, 2, 0.3]
 const INHALE_ENVELOPE_SCALE = [1.5, 1, 1.25]
 
+// Ambient bob: the balloon floats up and down a little on its own, two sines
+// with random periods (BOB_PERIOD_S) and phases, chosen once, summing to at
+// most BOB_AMP units. The count hangs from the basket, so it bobs along.
+const BOB_AMP = 0.3
+const BOB_PERIOD_S = [4, 9]
+
 // Count pieces (breathCountF) are laid out in world units, sized to fit the
 // envelope's Inhale ellipsoid (world half-extents below). Their group (scale
 // 1, a sibling of the basket) hangs below the basket: the top of that
@@ -60,12 +66,17 @@ export default function MorphF({ leftVal, rightVal, palette, breathCountingEnabl
   useEffect(() => () => { basketMaterial.dispose(); envelopeMaterial.dispose(); shellMaterial.dispose() }, [basketMaterial, envelopeMaterial, shellMaterial])
 
   const breathCount = useBreathCountF(palette, ENVELOPE_INHALE_HALF)
+  const bob = useMemo(() => [0, 1].map(() => ({
+    period: BOB_PERIOD_S[0] + Math.random() * (BOB_PERIOD_S[1] - BOB_PERIOD_S[0]),
+    phase: Math.random() * 2 * Math.PI,
+  })), [])
 
   useFrame((state) => {
     const now = state.clock.elapsedTime
     const lv = THREE.MathUtils.smoothstep(leftVal.current, 0, 1)
     const lerp = THREE.MathUtils.lerp
-    basketRef.current.position.y = lerp(EXHALE_BASKET_Y, INHALE_BASKET_Y, lv)
+    const bobY = (BOB_AMP / 2) * bob.reduce((a, o) => a + Math.sin(o.phase + 2 * Math.PI * now / o.period), 0)
+    basketRef.current.position.y = lerp(EXHALE_BASKET_Y, INHALE_BASKET_Y, lv) + bobY
     const countY = basketRef.current.position.y - COUNT_DROP
     countGroupRef.current.position.y = countY
     envelopeRef.current.scale.set(

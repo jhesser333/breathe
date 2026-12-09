@@ -11,9 +11,16 @@ import { makeTetraGeometry } from './breathCountB'
 export const GATE_SIZE = 0.5
 const CUBE_RADIUS = 0.1
 export const GATE_KINDS = ['cube', 'sphere', 'tetra']
-export const gateKindFor = (landscapeIndexRef) => {
+// baseRef (optional, a gates component's own ref, starting null): the landscape
+// index when its first target spawns, so the first targets are always rounded
+// cubes (Levels' first targets come in Sync, after a landscape change) and later
+// ones cycle with the landscape from there.
+export const gateKindFor = (landscapeIndexRef, baseRef = null) => {
   const n = GATE_KINDS.length
-  return GATE_KINDS[(((landscapeIndexRef?.current ?? 0) % n) + n) % n]
+  const idx = landscapeIndexRef?.current ?? 0
+  if (baseRef && baseRef.current === null) baseRef.current = idx
+  const i = idx - (baseRef?.current ?? 0)
+  return GATE_KINDS[((i % n) + n) % n]
 }
 
 let shared = null

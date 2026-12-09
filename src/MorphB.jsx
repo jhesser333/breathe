@@ -198,7 +198,7 @@ export default function MorphB({ rightVal, palette, breathCountingEnabledRef, br
     // audio later): rv 0 = Inhale (tall, narrow), rv 1 = Exhale (wide, flat).
     const xScale = THREE.MathUtils.lerp(1.2, 2.2, rv)
     const zScale = THREE.MathUtils.lerp(1.2, 0.5, rv)
-    const yScale = THREE.MathUtils.lerp(3.5, 0.4, rv)
+    const yScale = THREE.MathUtils.lerp(2.8, 0.4, rv)   // Inhale height (was 3.5, 20% shorter)
     groupRef.current.scale.set(xScale, yScale, zScale)
 
     material.emissiveIntensity = THREE.MathUtils.lerp(INHALE_EMISSIVE, EXHALE_EMISSIVE, rv)
