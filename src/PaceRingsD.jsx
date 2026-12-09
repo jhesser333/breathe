@@ -210,10 +210,12 @@ export function usePaceRings({ gateColor, emissiveColor }) {
   // Breathing: one step / BOX_COUNTS).
   function update({ enabled, side, sideElapsed, moveDuration, holdDuration, numCountRings, countStep = PULSE_DURATION, live, fade = 1, holdExhaleRing = false, phaseStartPulse = false }) {
     const inner = innerMat
+    // Pace art in the Hot Air Balloon clouds' colors (text, glowing
+    // secondary: cloudShapeF), apart from the user's sphere (primary/tertiary).
     if (live) {
-      if (inner) { inner.color.copy(live.secondary); inner.emissive.copy(live.primary) }
-      exhaleMat.color.copy(live.secondary); exhaleMat.emissive.copy(live.primary)
-      countMats.forEach((mat) => { mat.color.copy(live.secondary); mat.emissive.copy(live.primary) })
+      if (inner) { inner.color.copy(live.text); inner.emissive.copy(live.secondary) }
+      exhaleMat.color.copy(live.text); exhaleMat.emissive.copy(live.secondary)
+      countMats.forEach((mat) => { mat.color.copy(live.text); mat.emissive.copy(live.secondary) })
     }
 
     if (!enabled) {
@@ -261,13 +263,9 @@ export function usePaceRings({ gateColor, emissiveColor }) {
         inner.emissiveIntensity = inHold ? 0 : fade * (PULSE_MOVE_EMISSIVE_TARGET + startPulseEmissive)
         inner.userData.uRevealY.value = revealY(inHold ? 0 : 1 - moveT)
       }
-      if (live && innerIsOwn && inHold) inner.color.copy(live.primary)
     }
     exhaleMat.opacity = holdExhaleRing ? fade * PULSE_MOVE_ALPHA_TARGET : innerIsOwn ? otherAlpha : ownAlpha
     exhaleMat.emissiveIntensity = EXHALE_RING_EMISSIVE_MULT * (holdExhaleRing ? fade * PULSE_MOVE_EMISSIVE_TARGET : innerIsOwn ? exhaleOtherEmissive : exhaleOwnEmissive)
-    // Hold-out pulses as bright as Hold-in: same primary base color swap.
-    if (live && !innerIsOwn && inHold) exhaleMat.color.copy(live.primary)
-    if (live && !innerIsOwn && inHold) exhaleMat.color.copy(live.primary)
 
     // Staggered count rings: instance i starts i counts (countStep) into the side and
     // travels for one movement's length -- inward (max X -> min X) on the

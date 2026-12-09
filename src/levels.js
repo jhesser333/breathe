@@ -91,7 +91,7 @@ export const LEVEL_ART_CYCLE = ['d', 'b', 'f']   // Morphing Sphere, Morphing Cu
 // ART_FADE_OUT_S ending as the swap happens, and the new one fades in over
 // ART_FADE_IN_S while the camera glides.
 export const ART_FADE_OUT_S = 1
-export const ART_FADE_IN_S = 2
+export const ART_FADE_IN_S = 3   // the camera glide's length
 
 // All levels
 export const LEVEL_NAME_SHOW_MS = 3500 // the level's name shows this long under the dots

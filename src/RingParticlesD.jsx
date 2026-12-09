@@ -15,12 +15,9 @@ import { HALO_RING_Z, RING_Y, BASE_RADIUS, BASE_TUBE, GATE_SCALE, EXHALE_SCALE }
 //   ray" look, with most particles staying subtle and some popping out much
 //   further. Spawn rate is driven by `paceProgressRef` (dies out near full
 //   exhale rest); each particle simply fades per its own age-based envelope,
-//   with no additional global fade layered on top. Birth color: outside Box
-//   Breathing, a random blend of textColor/secondaryColor (unchanged). In Box Breathing, a
-//   random blend of textColor/primaryColor during Inhale+Hold-in, switching
-//   to secondaryColor/tertiaryColor during Exhale+Hold-out -- baked in at
-//   spawn so particles born under one regime keep their color for their
-//   whole life even after the phase flips underneath them.
+//   with no additional global fade layered on top. Birth color: a random
+//   blend of textColor/secondaryColor in every mode (the pace art's cloud
+//   colors) -- baked in at spawn so a particle keeps its color for life.
 // - Inflow: spawns on the real exhale ring for the first second of the
 //   exhale->inhale phase and eases inward onto the real inhale ring, where
 //   it stays (fading in place) for the rest of its life.
@@ -495,11 +492,12 @@ export default function RingParticlesD({ textColor, secondaryColor, tertiaryColo
       spawnAccumulatorRef.current -= toSpawn
       toSpawn = Math.min(toSpawn, MAX_SPAWN_PER_FRAME)
       const { outwardSpeedAttr, dirAttr, colorAttr, spawnTimeAttr, lifetimeAttr } = sparkleAttrs
-      // Birth-color source pair: always primary/tertiary, in every mode and
+      // Birth-color source pair: always text/secondary (the pace art's
+      // cloud colors, apart from the user's sphere), in every mode and
       // phase. Baked into aColor per-particle below (not a live uniform
       // blend) so a particle keeps the color it was born with.
-      const birthColorA = colorPrimaryC
-      const birthColorB = colorTertiaryC
+      const birthColorA = colorTextC
+      const birthColorB = colorSecondaryC
       const birthColor = birthColorScratchRef.current
       for (let k = 0; k < toSpawn; k++) {
         const idx = spawnCursorRef.current % SPARKLE_PARTICLE_COUNT

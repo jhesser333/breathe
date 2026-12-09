@@ -23,7 +23,7 @@ const LOCK_AT = 0.98
 const REVERSAL_DEADBAND = 0.08
 // In the basket's color (the live primary), normal blending.
 const MAX_ALPHA = 0.7
-const EMISSIVE = 0.5
+const EMISSIVE = 1.0
 // Appear (MorphC's flash): from its ghost up to opacity 1 over UP, held for
 // HOLD, then eased down to its max alpha over DOWN; the glow rises from the
 // ghost's to EMISSIVE over UP.
@@ -62,7 +62,7 @@ const NEST_TETRA_SET = 5    // nested tetrahedrons
 const CUBE_RANDOM_SET = 6   // rounded cubes, random spawn
 const SET_COUNT = 7
 // Rotation order (set ids stay fixed): one set per 5-breath group.
-const SET_ORDER = [NEST_SPHERE_SET, TOWER_SET, NEST_CUBE_SET, TETRA_RANDOM_SET, RING_SET, NEST_TETRA_SET, CUBE_RANDOM_SET]
+const SET_ORDER = [TETRA_RANDOM_SET, TOWER_SET, NEST_CUBE_SET, NEST_SPHERE_SET, RING_SET, NEST_TETRA_SET, CUBE_RANDOM_SET]
 const setForCycle = (c) => SET_ORDER[c % SET_COUNT]
 // Held count (App's countHoldRef / countWindDownRef): an Inhale that starts
 // while held is still counted if the hold lifts within this long (Levels'

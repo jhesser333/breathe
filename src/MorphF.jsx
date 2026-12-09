@@ -32,7 +32,7 @@ const INHALE_ENVELOPE_SCALE = [1.5, 1, 1.25]
 // Ambient bob: the balloon floats up and down a little on its own, two sines
 // with random periods (BOB_PERIOD_S) and phases, chosen once, summing to at
 // most BOB_AMP units. The count hangs from the basket, so it bobs along.
-const BOB_AMP = 0.3
+const BOB_AMP = 1.2
 const BOB_PERIOD_S = [4, 9]
 
 // Count pieces (breathCountF) are laid out in world units, sized to fit the
