@@ -145,10 +145,12 @@ export function resolveCourse(course, camera, y) {
   }
 }
 
-// Side tilt: phone roll that puts the ship at its side limit, which follows
-// the screen edge at the ship's depth (SpaceshipBayJ writes ship.sideRange):
-// its center SHIP_EDGE_INSET inside the edge, so a little of it clips.
-export const SIDE_TILT_FULL_DEG = 25
+// Steering: the held finger's x across the screen. A finger within
+// (1 - STEER_FULL_FRAC) / 2 of a side edge puts the ship at its side limit,
+// which follows the screen edge at the ship's depth (SpaceshipBayJ writes
+// ship.sideRange): its center SHIP_EDGE_INSET inside the edge, so a little of
+// it clips.
+export const STEER_FULL_FRAC = 0.8
 export const SHIP_EDGE_INSET = WINGSPAN * 0.3
 
 // Exit: the down and sideways pulls ramp in over this long (SpaceshipBayJ, MorphJ).

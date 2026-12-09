@@ -30,6 +30,7 @@ import GatesBoxBreathingD from './GatesBoxBreathingD'
 import GatesBoxBreathingHeadlessE from './GatesBoxBreathingHeadlessE'
 import Sliders from './Sliders'
 import SlidersDiagonal from './SlidersDiagonal'
+import HoldCircle from './HoldCircle'
 import SelectModeScreen from './SelectModeScreen'
 import SliderLayoutsScreen from './SliderLayoutsScreen'
 import PersonalizeScreen from './PersonalizeScreen'
@@ -2464,7 +2465,7 @@ export default function App() {
     calibrateKey: micCheckKey,
     calStatusRef: micCheckStatusRef,
     onCalibrated: () => finishMicCheck(),
-    blowNeedsFlat: shapeOption === 'j',
+    blowNeedsTouch: shapeOption === 'j',
   })
 
   // Mic check done or skipped: unmute and run the mode's opening.
@@ -2505,7 +2506,7 @@ export default function App() {
     // (Failures are cleared first, so a stale one doesn't skip the mic check.)
     if (tiltControl) { setTiltFailed(false); requestTiltPermission().then((ok) => setTiltFailed(!ok)) }
     // Paper Airplane / Balloon steer by side tilt, Input Test reads tilt: ask in this tap too.
-    if ((shapeRef.current === 'g' || shapeRef.current === 'h' || shapeRef.current === 'i' || shapeRef.current === 'j') && !tiltControl) requestTiltPermission()
+    if ((shapeRef.current === 'g' || shapeRef.current === 'h' || shapeRef.current === 'i') && !tiltControl) requestTiltPermission()
     audioRef.current.unlock()
     audioRef.current.start(0)
     // Blow on the Mic: open the mic inside this tap, after the app's sound has
@@ -3130,6 +3131,7 @@ export default function App() {
             <button onClick={handleRestart} style={{ ...navPillStyle, position: 'absolute', bottom: 16, right: 16 }}>
               Restart
             </button>
+            {shapeOption === 'j' && breathControl === 'blow' && <HoldCircle />}
           </>
         ) : (
           <div ref={navButtonsRef} style={{

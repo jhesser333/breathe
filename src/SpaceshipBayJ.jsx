@@ -30,7 +30,7 @@ import {
 //   'ready'   -- Exhale bell: the front door sinks into the floor. The ship
 //                waits at full height until the first blow, however long.
 //   'flying'  -- the ship flies away at a steady SHIP_SPEED (blow strength
-//                doesn't matter), steered by phone side tilt, judging each
+//                doesn't matter), steered by the held finger's x, judging each
 //                cube it passes. STOP_GRACE_S without a blow -> 'slowing'.
 //                Reaching a sphere's front edge inside it -> 'arriving';
 //                outside both, it flies on to COURSE_END_Z and exits.
@@ -42,8 +42,8 @@ import {
 //                (smoothstep), the chosen sphere grows and fades, the other
 //                fades first, the palette and audio lerp to the chosen
 //                sphere's world, and a new course fades in. Then 'ready'.
-//   'exiting' -- the ship dives down and off the side the phone is tipped
-//                toward (random when it's level), the cubes fade out and the
+//   'exiting' -- the ship dives down and off the side the finger last steered
+//                toward (random near the middle or with no finger), the cubes fade out and the
 //                glowing columns sink. Once it's off the screen it pops out,
 //                and a new course and the next 'inhale' start.
 //
@@ -67,11 +67,11 @@ const SLOW_FACTOR = 0.25
 const EXIT_FORWARD_SPEED = 1.5
 const EXIT_DOWN_ACCEL = 2.5     // units/s², at full ramp
 const EXIT_FADE_START_S = 1.8   // fades out from here to EXIT_MAX_S (or pops once off the screen)
-const EXIT_TILT_DEADZONE_DEG = 3 // phone roll under this = level: random exit side
+const EXIT_STEER_DEADZONE = 0.1  // finger steer (-1..1) under this = the middle: random exit side
 const EXIT_OFFSCREEN_NDC = 1.15  // pops out once past this far off the screen
 const EXIT_MAX_S = 2.8           // ...or after this long
 const FLOOR_SCREEN_PX = 80       // floor front edge above the screen's bottom
-const FLOOR_SCREEN_PX_MIC = 96   // ...on the mic, clearing the stacked labels (~64 px)
+const FLOOR_SCREEN_PX_MIC = 160  // ...on the mic, clearing the hold circle + labels (~144 px)
 const CUBE_FADE_S = 1
 const COLUMN_SINK_S = 0.6
 // Coaching text (onShipText; App fades each in/out over TEXT_FADE_S):
@@ -281,8 +281,8 @@ export default function SpaceshipBayJ({
     const startExit = () => {
       setPhase('exiting')
       s.lastEnd = s.passedFront ? 'missed the sphere (off to the side)' : 'short (exhale ended)'
-      const gamma = shipStateRef.current.gamma
-      s.exitDir = gamma == null || Math.abs(gamma) < EXIT_TILT_DEADZONE_DEG ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(gamma)
+      const steerX = shipStateRef.current.steerX
+      s.exitDir = steerX == null || Math.abs(steerX) < EXIT_STEER_DEADZONE ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(steerX)
       s.exitVy = 0
       s.exitVz = SHIP_SPEED * SLOW_FACTOR
       s.exitDrop = 0
@@ -383,7 +383,7 @@ export default function SpaceshipBayJ({
       ship.xOverride = s.dock.fromX + offX
     } else ship.xOverride = null
     // Steering reach: the screen edge at the ship's depth (MorphJ), its center
-    // SHIP_EDGE_INSET inside, so full tilt clips it a little.
+    // SHIP_EDGE_INSET inside, so full steer clips it a little.
     const sideRangeAt = (y) => Math.max(0.3, halfWidthAt(refCam, y, s.z) - SHIP_EDGE_INSET)
     if (s.phase === 'idle') {
       Object.assign(ship, { y: belowY, alpha: 0, rev: 0, rock: 0, emit: 0 })
@@ -549,7 +549,7 @@ export default function SpaceshipBayJ({
     // Coaching text.
     let text = null
     if ((s.phase === 'inhale' || s.phase === 'docking') && pe < TEXT_FADE_S + INHALE_TEXT_S) {
-      // Rotates: fill your lungs (1st), six seconds (2nd), tilt to choose (3rd), ...
+      // Rotates: fill your lungs (1st), five seconds (2nd), slide to choose (3rd), ...
       text = [TEXTS.shipChoose, TEXTS.shipInhaleA, TEXTS.shipInhaleB][s.inhaleCount % 3]
     } else if (s.phase === 'ready') {
       const cycle = TEXT_FADE_S + BLOW_PROMPT_S + TEXT_FADE_S + BLOW_PROMPT_WAIT_S
@@ -569,7 +569,7 @@ export default function SpaceshipBayJ({
         `z ${s.z.toFixed(1)} (spheres at ${(SPHERE_Z + SPHERE_R).toFixed(1)})`,
         `x ${px.toFixed(2)} ${inside ? 'lined up' : 'off to the side'}`,
         `blow ${s.blowS.toFixed(1)} s  ${blowing ? 'BLOWING' : 'quiet'}`,
-        `flat ${detail && detail.listening ? 'yes' : 'no'}  strict ${strict ? 'on' : 'off'}  cand ${detail && detail.candidate ? 'on' : 'off'}  early ${detail && detail.early ? 'on' : 'off'}  tone ${detail ? detail.tone.toFixed(2) : '--'}  why ${detail && detail.why ? detail.why : '--'}`,
+        `touch ${detail && detail.listening ? 'held' : 'not held'}  steer ${ship.steerX == null ? '--' : ship.steerX.toFixed(2)}  strict ${strict ? 'on' : 'off'}  cand ${detail && detail.candidate ? 'on' : 'off'}  early ${detail && detail.early ? 'on' : 'off'}  tone ${detail ? detail.tone.toFixed(2) : '--'}  why ${detail && detail.why ? detail.why : '--'}`,
         `last trip: ${s.lastEnd}`,
         `blow lost: ${s.lostBlow || '--'}`,
       ].join('\n')

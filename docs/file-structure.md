@@ -19,7 +19,7 @@ src/
   MorphH.jsx                — Shape H (Balloon): gray-box balloon, breath inflates/raises it, side tilt, travel/deflate/bounce overrides from balloonStateRef
   BalloonCourseH.jsx        — Shape H: walls, door and rings, plus the user-gated pace state machine (balloonPaceRef) that the bells/labels/captions follow
   balloonH.js               — Shape H: shared sizes, segment layout and balloonLimits
-  MorphJ.jsx                — Shape J (Space Ship): gray-box ship with 3 engines (glow, particles, rocking), drawn from shipStateRef, steered by side tilt while flying
+  MorphJ.jsx                — Shape J (Space Ship): gray-box ship with 3 engines (glow, particles, rocking), drawn from shipStateRef, steered by the held finger's x while flying
   SpaceshipBayJ.jsx         — Shape J: floor doors, columns, front door, cube targets, and the ship's pace state machine (shipPaceRef)
   spaceshipJ.js             — Shape J: shared sizes, shipLimits, makeCourse
   blowDetector.js           — Blow on the Mic detection: per-frame analysis (noise floor, loose/candidate/strict detectors) and the mic check's profile; pure, so testable offline
@@ -48,6 +48,7 @@ src/
   StartButton.jsx           — the round Start button (Home at size 110, option screens at 72)
   OptionsNav.jsx            — Art Options / Control Options bottom row: Home: Mode Options, small Start + mode caption, the other option screen
   SelectModeScreen.jsx      — app's home screen (bold pink "HOME" title; all-caps "MODES" subheading styled like Art Options' title, its bottom margin tuned so it sits 12px above the first card; 3 selectable mode cards labeled via MODE_LABELS: Tutorial, Box Breathing, Slowing Down (Own Pace and Paced Breathing hidden but still implemented); selectedMode/onSelectModeChange are props lifted from App.jsx (localStorage-backed, persists the selection across navigation), not local state; no top-left button); bottom-center stacked group — a large circular pink-outlined Start button (translucent pink fill, brightens on press, launches selected mode) above the side-by-side Art Options / Control Options pills (→ Art Options / Control Options screens) button
+  HoldCircle.jsx            — Space Ship on the mic: the hold-here circle between Home and Restart, lit while a finger holds the screen
   SliderLayoutsScreen.jsx   — Vertical/Diagonal selectable cards (persisted via sliderLayout), single Home nav button (bottom center)
   BreathPaceOptionsScreen.jsx — Breath Pace Options screen: 3 selectable cards sourced from TARGET_PACES (breathPace.js), persisted via targetPace; single "Back"-labeled nav button (bottom center, prop still named onHome) returning to the `'experience'` screen (not selectMode, since reached mid-Slowing-Down-session)
   PersonalizeScreen.jsx     — Art Options screen (on-screen title "ART OPTIONS", screen id stays 'personalize'); shape selection shown directly as a scrollable card list (height 380, overflowY auto), 7 cards: B, D, F, G, H, J, I (see screens.md); Options A/C/E have no card; single Home nav button at bottom
