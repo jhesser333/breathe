@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useTouchSlider } from './useTouchSlider'
 import { UI_EDGE, UI_INTERIOR, UI_FILL, UI_THUMB, UI_THUMB_GLOW, livePrimary } from './uiColors'
-import { HOLD_CIRCLE_SIZE, HOLD_CIRCLE_BOTTOM } from './HoldCircle'
+import { SHIP_SLIDER_BOTTOM, SHIP_SLIDER_H } from './spaceshipJ'
 import {
   CURVE_BOX_W, CURVE_BOX_H, TRACK_THICKNESS, THUMB_SIZE,
   P0_FRAC, P2_FRAC, sampleCurve, getPathD, pointAtArcFrac,
@@ -18,10 +18,10 @@ const HOLD_LABEL_GAP = 4    // Box Breathing's "hold" labels: gap to their inhal
 // label (~52 px wide) by about 8 px on each side.
 const HOLD_OUT_TOP_Y = 94
 // labelsOnly (Space Ship on the mic): one "inhale" over "exhale", stacked
-// above the hold circle between Home and Restart (measured from the screen's
+// above the ship slider's center (ShipSlider; measured from the screen's
 // bottom, so the layer's shiftUp is taken back out).
-const STACK_CIRCLE_GAP = 8
-const STACK_EXHALE_BOTTOM = HOLD_CIRCLE_BOTTOM + HOLD_CIRCLE_SIZE + STACK_CIRCLE_GAP
+const STACK_SLIDER_GAP = 8
+const STACK_EXHALE_BOTTOM = SHIP_SLIDER_BOTTOM + SHIP_SLIDER_H + STACK_SLIDER_GAP
 const STACK_INHALE_BOTTOM = STACK_EXHALE_BOTTOM + LABEL_SIZE + HOLD_LABEL_GAP
 
 const labelStyle = {
@@ -99,7 +99,7 @@ function cometMove(name, down, sync = false) {
   }
   return k + '}\n'
 }
-const cometCss = cometMove('slider-comet-move-up', false) + cometMove('slider-comet-move-down', true)
+export const cometCss = cometMove('slider-comet-move-up', false) + cometMove('slider-comet-move-down', true)
   + cometMove('slider-comet-sync-up', false, true) + cometMove('slider-comet-sync-down', true, true) + `
 @keyframes slider-comet-fade {
   0% { stroke-opacity: 0; }
@@ -113,7 +113,7 @@ const HINT_FADE_S = 1   // the cue schedule's opacity steps (App, CUE_* in level
 // keyed by it, so when the thumb reaches the end and the cue flips, the next
 // run starts at once from the new start (the old one was already wiped by
 // the thumb, see the wipe mask in DiagonalTrack).
-function Comet({ pathD, dir }) {
+export function Comet({ pathD, dir }) {
   if (!dir) return null
   const anim = `slider-comet-move-${dir} ${COMET_TRAVEL_S}s linear 0s infinite backwards, slider-comet-fade ${COMET_TRAVEL_S}s linear 0s infinite backwards`
   const common = {
@@ -242,7 +242,7 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
 // drivenValue (0 exhale -> 1 inhale, or null): another Control Option is
 // driving the breath, so the thumbs show it and the tracks ignore touches.
 // labelsOnly (Space Ship on the mic): hide the tracks and thumbs; one
-// "inhale" over "exhale" stacked above the hold circle (HoldCircle).
+// "inhale" over "exhale" stacked above the ship slider (ShipSlider).
 // hint ('up' | 'down' | null): Levels' in-world cue, see DiagonalTrack.
 export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawRef, shiftUp = 0, disabledRef = null, drivenValue = null, labelsOnly = false, hint = null, hintOpacity = 1, hintBeat = null }) {
   const driven = drivenValue !== null

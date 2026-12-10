@@ -24,7 +24,7 @@ const STREAM_S = 6
 const STREAM_COPIES = 3
 // Touch: inhale (press) ripples gather in, big to small; exhale (lift) spread out.
 // Tilt: the phones tip in place, pivoting on their bottom edge.
-const css = `
+export const rippleCss = `
 @keyframes level-ripple-up {
   0% { transform: scale(1.4); opacity: 0; }
   20% { opacity: 0.9; }
@@ -61,11 +61,11 @@ const PHONE_W = 84
 const PHONE_H = 150
 const BORDER = 4
 
-function RingBody({ animation }) {
+function RingBody({ animation, ring = RING }) {
   return (
     <div style={{
       position: 'absolute',
-      width: RING, height: RING, borderRadius: '50%',
+      width: ring, height: ring, borderRadius: '50%',
       border: `${BORDER}px solid ${PRIMARY}`, boxShadow: `0 0 24px ${GLOW}, inset 0 0 24px ${GLOW}`,
       animation, opacity: 0,
     }} />
@@ -76,7 +76,7 @@ function RingBody({ animation }) {
 // down (exhale), pivoting on its bottom edge. The perspective is part of
 // the transform itself (not the parent's), so the reclined pose looks the same
 // at both ends of every loop.
-function PhoneBody({ animation }) {
+function PhoneBody({ animation }) {   // (ring is ignored)
   return (
     <div style={{
       position: 'absolute',
@@ -96,7 +96,8 @@ function PhoneBody({ animation }) {
 // STREAM_COPIES behind (waiting invisible at their 0% pose, fill backwards).
 // Shown, the layer is on at once (the copies do the fading in); hidden, the
 // whole stream fades out over CUE_SWAP_S, mid-motion.
-function Stream({ kind, which, shown, start }) {
+// ring: the Touch ring's size (default RING; the Space Ship's slider uses a smaller one).
+export function Stream({ kind, which, shown, start, ring }) {
   const Body = kind === 'touch' ? RingBody : PhoneBody
   const name = kind === 'touch' ? `level-ripple-${which}` : `level-parade-${which}`
   return (
@@ -106,7 +107,7 @@ function Stream({ kind, which, shown, start }) {
       transition: shown ? 'none' : `opacity ${CUE_SWAP_S}s ease-in-out`,
     }}>
       {Array.from({ length: STREAM_COPIES }, (_, i) => (
-        <Body key={i} animation={`${name} ${STREAM_S}s ease-in-out ${start + (i * STREAM_S) / STREAM_COPIES}s infinite backwards`} />
+        <Body key={i} ring={ring} animation={`${name} ${STREAM_S}s ease-in-out ${start + (i * STREAM_S) / STREAM_COPIES}s infinite backwards`} />
       ))}
     </div>
   )
@@ -153,7 +154,7 @@ export function LevelHint({ kind, dir, opacity = 1, bottom }) {
       width: BOX, height: BOX, pointerEvents: 'none', zIndex: 99,
       opacity: dir ? opacity : 0, transition: `opacity ${OPACITY_FADE_S}s ease-in-out`,
     }}>
-      <style>{css}</style>
+      <style>{rippleCss}</style>
       <Stream key={`up-${runs.up.n}`} kind={kind} which="up" shown={dir === 'up'} start={runs.up.start} />
       <Stream key={`down-${runs.down.n}`} kind={kind} which="down" shown={dir === 'down'} start={runs.down.start} />
     </div>

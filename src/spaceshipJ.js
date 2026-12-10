@@ -145,12 +145,15 @@ export function resolveCourse(course, camera, y) {
   }
 }
 
-// Steering: the held finger's x across the screen. A finger within
-// (1 - STEER_FULL_FRAC) / 2 of a side edge puts the ship at its side limit,
-// which follows the screen edge at the ship's depth (SpaceshipBayJ writes
-// ship.sideRange): its center SHIP_EDGE_INSET inside the edge, so a little of
-// it clips.
-export const STEER_FULL_FRAC = 0.8
+// Steering: the ship slider's thumb (ShipSlider). A thumb at a track end puts
+// the ship at its side limit, which follows the screen edge at the ship's
+// depth (SpaceshipBayJ writes ship.sideRange): its center SHIP_EDGE_INSET
+// inside the edge, so a little of it clips.
+// The slider's place on the screen (px; the box is the thumb's height, the
+// track centered in it): just above Home/Restart (bottom 16, ~33 tall).
+export const SHIP_SLIDER_BOTTOM = 56
+export const SHIP_SLIDER_H = 60   // = THUMB_SIZE
+export const SHIP_SLIDER_INSET = 16   // from each side of the screen
 export const SHIP_EDGE_INSET = WINGSPAN * 0.3
 
 // Exit: the down and sideways pulls ramp in over this long (SpaceshipBayJ, MorphJ).

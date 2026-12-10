@@ -77,8 +77,8 @@ export const TEXTS = {
   // Space Ship (j): alternating inhale coaching, and the exhale prompt.
   shipInhaleA: 'Slowly fill your lungs.',
   shipInhaleB: 'Exhale for about five seconds to reach a sphere.',
-  shipChoose: 'Slide your finger left or right to choose a sphere.',
-  shipBlow: 'Hold the screen and blow on the mic.',
+  shipChoose: 'Slide the slider left or right to choose a sphere.',
+  shipBlow: 'Hold the slider and blow on the mic.',
 }
 
 // Levels mode (App.jsx, levelRef): single in-world words only.

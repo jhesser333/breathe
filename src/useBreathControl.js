@@ -160,7 +160,7 @@ const onButton = (e) => !!(e.target && e.target.closest && e.target.closest('but
 // Mic check: a new non-zero calibrateKey starts one (0 = none); calStatusRef
 // gets { step, blows, needed, hint, level } each frame for the overlay, and
 // onCalibrated() is called when it's done.
-export function useBreathControl({ control, disabledRef, resetKey, onValue, onTiltFail, onMicFail, getQuietRate, blowRef, blowDetailRef, allSensors = false, readoutRef, calibrateKey = 0, calStatusRef, onCalibrated, blowNeedsTouch = false, seedTilt = false }) {
+export function useBreathControl({ control, disabledRef, resetKey, onValue, onTiltFail, onMicFail, getQuietRate, blowRef, blowDetailRef, allSensors = false, readoutRef, calibrateKey = 0, calStatusRef, onCalibrated, blowHeldRef = null, seedTilt = false }) {
   const [shown, setShown] = useState(null)
   const onValueRef = useRef(onValue)
   onValueRef.current = onValue
@@ -175,8 +175,8 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
   const calibrateKeyRef = useRef(calibrateKey)
   calibrateKeyRef.current = calibrateKey
   // Space Ship: the mic's blow only counts while the phone is tilted flat.
-  const blowNeedsTouchRef = useRef(blowNeedsTouch)
-  blowNeedsTouchRef.current = blowNeedsTouch
+  const blowHeldRefRef = useRef(blowHeldRef)
+  blowHeldRefRef.current = blowHeldRef
   const vRef = useRef(0)
   // Levels: on Tilt the value starts where the phone is (the first reading
   // after a reset sets it directly) instead of easing up from Exhale.
@@ -414,11 +414,12 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
           level: clamp(blow.excess / 15, 0, 1),
         }
       }
-      // blowNeedsTouch (Space Ship): the blow only counts while a finger holds
-      // the screen (not a button), so noises at other times can't fly the ship.
+      // blowHeldRef (Space Ship: the ship slider, ShipSlider): the blow only
+      // counts while it's held, so noises at other times can't fly the ship.
       // The detector itself keeps running, so the floor stays current and a
       // blow already going is heard the moment the finger lands.
-      const listening = !blowNeedsTouchRef.current || down.size > 0
+      const heldRef = blowHeldRefRef.current
+      const listening = !heldRef || !!heldRef.current.held
       const blowOn = blow.on && listening
       if (blowRef) blowRef.current = control === 'blow' && blowOn ? 1 : 0
       if (blowDetailRef && blowDetailRef.current) {
@@ -460,7 +461,7 @@ export function useBreathControl({ control, disabledRef, resetKey, onValue, onTi
           + (blowProfile
             ? `profile: level ${blowProfile.levelOn.toFixed(1)}/${blowProfile.levelOff.toFixed(1)}dB  match ${blowProfile.template ? `${blowProfile.matchOn.toFixed(2)}/${blowProfile.matchOff.toFixed(2)}` : 'off'}  tone ${blowProfile.toneMax.toFixed(2)}  jitter ${blowProfile.jitterMax.toFixed(1)}\n`
             : 'profile: none\n')
-          + `${status}${blowNeedsTouchRef.current ? `  touch ${listening ? 'held' : 'not held'}` : ''}  tilt ${tiltTarget === null ? '--' : tiltTarget.toFixed(2)}  v ${v.toFixed(2)}\n`
+          + `${status}${blowHeldRefRef.current ? `  slider ${listening ? 'held' : 'not held'}` : ''}  tilt ${tiltTarget === null ? '--' : tiltTarget.toFixed(2)}  v ${v.toFixed(2)}\n`
           + `last block: ${lastBlock ? `${lastBlock.why} (rise ${lastBlock.rise.toFixed(1)}dB) ${ago(lastBlock.clock)}` : '--'}\n`
           + `last stop: ${blow.offWhy ? `${blow.offWhy} (rise ${blow.offRise.toFixed(1)}dB${levelOffNow === null ? '' : `, stop level ${levelOffNow.toFixed(1)}`}) ${ago(blow.offClock)}` : '--'}`
       }

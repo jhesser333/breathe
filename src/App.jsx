@@ -30,7 +30,7 @@ import GatesBoxBreathingD from './GatesBoxBreathingD'
 import GatesBoxBreathingHeadlessE from './GatesBoxBreathingHeadlessE'
 import Sliders from './Sliders'
 import SlidersDiagonal from './SlidersDiagonal'
-import HoldCircle from './HoldCircle'
+import ShipSlider from './ShipSlider'
 import SelectModeScreen from './SelectModeScreen'
 import SliderLayoutsScreen from './SliderLayoutsScreen'
 import PersonalizeScreen from './PersonalizeScreen'
@@ -520,6 +520,8 @@ export default function App() {
   // MorphJ) and its pace phase, which the bells/labels follow.
   const shipStateRef = useRef({ y: 0, z: 0, alpha: 0, rev: 0, rock: 0, emit: 0, steer: false, seq: 0 })
   const shipPaceRef = useRef({ paced: false, phase: 'idle', inhaleDur: 1 })
+  // The ship slider (ShipSlider): thumb x -1..1 (null = centered) steers MorphJ; held lets the mic hear the blow.
+  const shipSliderRef = useRef({ x: null, held: false })
   const balloonCaptionRef = useRef({ phase: null, cycles: 0 })
   shapeRef.current = shapeOption
 
@@ -2465,7 +2467,7 @@ export default function App() {
     calibrateKey: micCheckKey,
     calStatusRef: micCheckStatusRef,
     onCalibrated: () => finishMicCheck(),
-    blowNeedsTouch: shapeOption === 'j',
+    blowHeldRef: shapeOption === 'j' ? shipSliderRef : null,
   })
 
   // Mic check done or skipped: unmute and run the mode's opening.
@@ -2528,6 +2530,7 @@ export default function App() {
     balloonStateRef.current = { mode: 'follow', travelP: 0, bounceStart: -Infinity, bottom: 0 }
     balloonPaceRef.current = { paced: false, phase: null, bellSeq: 0, inhaleDur: 1 }
     shipStateRef.current = { y: 0, z: 0, alpha: 0, rev: 0, rock: 0, emit: 0, steer: false, seq: 0 }
+    shipSliderRef.current = { x: null, held: false }
     shipPaceRef.current = { paced: false, phase: 'idle', inhaleDur: 1 }
     balloonCaptionRef.current = { phase: null, cycles: 0 }
     pacedWaitForBottomRef.current = false
@@ -2654,13 +2657,14 @@ export default function App() {
       revealScene()
       startLevel(0)
     } else if (m === 'tutorial' && shapeRef.current === 'j') {
-      // Space Ship: no Part 1/2 practice (it has no 5-breath count). Open on
-      // Part 3 (Test Bell); its Continue runs the paced start.
+      // Space Ship: no Part 1/2 practice (it has no 5-breath count) and no
+      // Part 3 page: straight into the paced start (prepare, 3-2-1), no
+      // closing text (its inhale coaching keeps going).
       introActiveRef.current = false
       stageRef.current = 'done'
       diagStageRef.current = 'done'
       setTutorialArt('background')
-      showTutorialScreen('part3', TUTORIAL.part3)
+      startTutorialPaced({ showDone: false })
     } else if (m === 'tutorial') {
       // Tutorial: Part 1's text waits for Continue (handleTutorialContinue).
       introActiveRef.current = false
@@ -2721,7 +2725,7 @@ export default function App() {
     setMode(m)
     setModeKey(k => k + 1)
     setScreen('experience')
-  }, [resetSlowingState, showGatesText, isDiagonal, sliderLayout, revealScene, clearTutorialTimers, showTutorialScreen, clearLevelTimers, startLevel, finishWake])
+  }, [resetSlowingState, showGatesText, isDiagonal, sliderLayout, revealScene, clearTutorialTimers, showTutorialScreen, clearLevelTimers, startLevel, finishWake, startTutorialPaced])
 
   // Slowing Down: first paced Inhale after recording (see PacedBreathCountStarter).
   const handlePacedCountStart = useCallback(() => {
@@ -2891,7 +2895,7 @@ export default function App() {
         <PaletteLerpDriver livePaletteRef={livePaletteRef} paletteLerpRef={paletteLerpRef} paletteCycleIndexRef={paletteCycleIndexRef} wrapperRef={wrapperRef} getLabelPhase={getLabelPhase} getHoldPhase={getHoldPhase} labelFade={mode === 'levels' ? LEVEL_LABEL_FADE : null} />
         <PaceAudioDriver audioRef={audioRef} getPaceProgress={getPaceProgress} getBellPhase={getBellPhase} />
         <CameraRig config={CAMERA_BY_SHAPE[shapeOption] || DEFAULT_CAMERA} />
-        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countWindDownRef={countWindDownRef} countHoldRef={countHoldRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} />}
+        {MorphComponent && <MorphComponent leftVal={breathRef} rightVal={rightVal} palette={palette} shapeOption={shapeOption} leftRawRef={breathRawRef} breathCountingEnabledRef={breathCountingEnabledRef} breathCountSourceRef={breathCountSourceRef} livePaletteRef={livePaletteRef} onBreathPaletteCycle={handleBreathPaletteCycle} onBreathCountEvent={handleBreathCountEvent} countWindDownRef={countWindDownRef} countHoldRef={countHoldRef} landscapeIndexRef={landscapeIndexRef} planePosRef={planePosRef} blowRef={blowRef} balloonStateRef={balloonStateRef} shipStateRef={shipStateRef} shipSliderRef={shipSliderRef} />}
         {showBackgroundArt && shapeOption === 'b' && <LandscapeB mode={landscapeMode} spawnIntervalRef={spawnIntervalRef} landscapeIndexRef={landscapeIndexRef} livePaletteRef={livePaletteRef} palette={palette} />}
         {showBackgroundArt && shapeOption === 'h' && (
           <BalloonCourseH leftVal={breathRef} gatesEnabledRef={gatesEnabledRef} isBox={mode === 'box'} spawnIntervalRef={spawnIntervalRef}
@@ -3131,7 +3135,7 @@ export default function App() {
             <button onClick={handleRestart} style={{ ...navPillStyle, position: 'absolute', bottom: 16, right: 16 }}>
               Restart
             </button>
-            {shapeOption === 'j' && breathControl === 'blow' && <HoldCircle />}
+            {shapeOption === 'j' && breathControl === 'blow' && <ShipSlider shipSliderRef={shipSliderRef} shipPaceRef={shipPaceRef} />}
           </>
         ) : (
           <div ref={navButtonsRef} style={{

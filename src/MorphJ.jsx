@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { EXIT_TURN_S, WINGSPAN, THICKNESS, LENGTH, ENGINE_R, ENGINE_LEN, ENGINE_X, STEER_FULL_FRAC } from './spaceshipJ'
+import { EXIT_TURN_S, WINGSPAN, THICKNESS, LENGTH, ENGINE_R, ENGINE_LEN, ENGINE_X } from './spaceshipJ'
 
 // Shape J (Space Ship): the gray-box ship. SpaceshipBayJ runs the pace and
 // writes shipStateRef each frame: { y, z, alpha, rev 0-1, rock 0-1, steer,
 // emit 0-1, seq }. This draws it there: rev brightens the engines, rock sets
 // how much it rocks side to side, emit sets the engine particle rate, steer
-// lets the held finger's x move it left/right (only while it flies), exitDir
+// lets the ship slider's thumb (shipSliderRef.x) move it left/right (only while it flies), exitDir
 // (-1/1, 0 = none) sends it accelerating off that side, and xOverride (a
 // number, null = none) pins its x while it arrives at / docks in a
 // destination sphere. Its rendered position
-// goes to planePosRef for the cube targets' hit checks, and the finger's
-// steer (-1..1, null = no finger yet this ship) to shipStateRef.steerX for
+// goes to planePosRef for the cube targets' hit checks, and the slider's
+// steer (-1..1, null = not moved yet this ship) to shipStateRef.steerX for
 // choosing the exit side.
 
 const BODY_EMISSIVE = 0.3
@@ -99,7 +99,7 @@ void main() {
 }
 `
 
-export default function MorphJ({ palette, shipStateRef, planePosRef, livePaletteRef }) {
+export default function MorphJ({ palette, shipStateRef, planePosRef, livePaletteRef, shipSliderRef }) {
   const groupRef = useRef()
   const bodyMat = useMemo(() => new THREE.MeshStandardMaterial({
     color: palette.tertiaryColor, emissive: palette.primaryColor, emissiveIntensity: BODY_EMISSIVE,
@@ -149,33 +149,7 @@ export default function MorphJ({ palette, shipStateRef, planePosRef, livePalette
   useEffect(() => () => { particles.geometry.dispose(); particles.material.dispose() }, [particles])
 
   const st = useRef({ x: 0, vx: { v: 0 }, bank: 0, seq: -1, exitV: 0 })
-  const steerRef = useRef(null)   // -1..1 from the held finger's x; kept after it lifts
   const rock = useMemo(() => makeDrifter(ROCK_MAX * 0.5, ROCK_MAX, ROCK_TIME_MIN, ROCK_TIME_MAX), [])
-
-  // Steering: the finger holding the screen (the same hold that lets the mic
-  // hear the blow; not on a button). The latest finger down steers.
-  useEffect(() => {
-    let steerId = null
-    const onButton = (e) => !!(e.target && e.target.closest && e.target.closest('button'))
-    const setFrom = (e) => {
-      const f = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1
-      steerRef.current = THREE.MathUtils.clamp(f / STEER_FULL_FRAC, -1, 1)
-    }
-    const onDown = (e) => { if (onButton(e)) return; steerId = e.pointerId; setFrom(e) }
-    const onMove = (e) => { if (e.pointerId === steerId) setFrom(e) }
-    const onUp = (e) => { if (e.pointerId === steerId) steerId = null }
-    const opts = { passive: true }
-    window.addEventListener('pointerdown', onDown, opts)
-    window.addEventListener('pointermove', onMove, opts)
-    window.addEventListener('pointerup', onUp, opts)
-    window.addEventListener('pointercancel', onUp, opts)
-    return () => {
-      window.removeEventListener('pointerdown', onDown)
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-    }
-  }, [])
 
   const _p = useMemo(() => new THREE.Vector3(), [])
 
@@ -187,8 +161,10 @@ export default function MorphJ({ palette, shipStateRef, planePosRef, livePalette
     const g = groupRef.current
     if (!g) return
 
-    if (ship.seq !== s.seq) { s.seq = ship.seq; s.x = 0; s.vx.v = 0; s.bank = 0; s.exitV = 0; steerRef.current = null }
-    ship.steerX = steerRef.current
+    if (ship.seq !== s.seq) { s.seq = ship.seq; s.x = 0; s.vx.v = 0; s.bank = 0; s.exitV = 0; if (shipSliderRef) shipSliderRef.current.x = null }
+    // Steering: the ship slider's thumb (-1..1, null = centered, not moved yet this ship).
+    const steer = shipSliderRef ? shipSliderRef.current.x : null
+    ship.steerX = steer
     if (ship.xOverride != null) {
       // Arriving at / docking in a sphere: the bay places it.
       s.vx.v = dt > 0 ? (ship.xOverride - s.x) / dt : 0
@@ -200,8 +176,8 @@ export default function MorphJ({ palette, shipStateRef, planePosRef, livePalette
       s.vx.v = s.exitV
       s.x += s.exitV * dt
     } else {
-      // Finger at the side = the screen edge at the ship's depth (ship.sideRange, from the bay), so the reach widens as it flies away.
-      const tx = ship.steer ? (steerRef.current ?? 0) * (ship.sideRange ?? 1.3) : 0
+      // Thumb at a track end = the screen edge at the ship's depth (ship.sideRange, from the bay), so the reach widens as it flies away.
+      const tx = ship.steer ? (steer ?? 0) * (ship.sideRange ?? 1.3) : 0
       s.x = smoothDamp(s.x, tx, s.vx, SIDE_TIME, dt)
       s.exitV = s.vx.v
     }
