@@ -33,6 +33,9 @@ const PULSE_EMISSIVE_MIN = 1
 const PULSE_EMISSIVE_MAX = 1.25
 const PULSE_MOVE_ALPHA_TARGET = 0.5    // Inhale/Exhale: pulse rings' own alpha ramp target
 const PULSE_MOVE_EMISSIVE_TARGET = 1   // Inhale/Exhale: pulse rings' own emissive-intensity ramp target
+// Every ring's glow x this, so the palette's secondary tint shows through the
+// pale text-color base (the Hot Air Balloon clouds glow at 4, cloudShapeF).
+const PACE_GLOW_MULT = 4
 const EXHALE_RING_EMISSIVE_MULT = 3    // the Pulse/Hold Exhale ring's emissive x this (inner ring x1)
 const EXHALE_RING_PULSE_MULT = 2       // ...and its glow pulses (hold + phase start) rise this much more than the inner ring's
 
@@ -256,16 +259,16 @@ export function usePaceRings({ gateColor, emissiveColor }) {
       const startPulseEmissive = (PULSE_EMISSIVE_MAX - PULSE_EMISSIVE_MIN) * startPulse
       if (innerIsOwn) {
         inner.opacity = inHold ? ownAlpha : fade * PULSE_MOVE_ALPHA_TARGET
-        inner.emissiveIntensity = inHold ? ownEmissive : fade * PULSE_MOVE_EMISSIVE_TARGET
+        inner.emissiveIntensity = PACE_GLOW_MULT * (inHold ? ownEmissive : fade * PULSE_MOVE_EMISSIVE_TARGET)
         inner.userData.uRevealY.value = revealY(inHold ? 1 : moveT)
       } else {
         inner.opacity = inHold ? 0 : fade * (PULSE_MOVE_ALPHA_TARGET + startPulseAlpha)
-        inner.emissiveIntensity = inHold ? 0 : fade * (PULSE_MOVE_EMISSIVE_TARGET + startPulseEmissive)
+        inner.emissiveIntensity = inHold ? 0 : PACE_GLOW_MULT * fade * (PULSE_MOVE_EMISSIVE_TARGET + startPulseEmissive)
         inner.userData.uRevealY.value = revealY(inHold ? 0 : 1 - moveT)
       }
     }
     exhaleMat.opacity = holdExhaleRing ? fade * PULSE_MOVE_ALPHA_TARGET : innerIsOwn ? otherAlpha : ownAlpha
-    exhaleMat.emissiveIntensity = EXHALE_RING_EMISSIVE_MULT * (holdExhaleRing ? fade * PULSE_MOVE_EMISSIVE_TARGET : innerIsOwn ? exhaleOtherEmissive : exhaleOwnEmissive)
+    exhaleMat.emissiveIntensity = PACE_GLOW_MULT * EXHALE_RING_EMISSIVE_MULT * (holdExhaleRing ? fade * PULSE_MOVE_EMISSIVE_TARGET : innerIsOwn ? exhaleOtherEmissive : exhaleOwnEmissive)
 
     // Staggered count rings: instance i starts i counts (countStep) into the side and
     // travels for one movement's length -- inward (max X -> min X) on the
@@ -295,7 +298,7 @@ export function usePaceRings({ gateColor, emissiveColor }) {
       mat.userData.uFadeStartY.value = COUNT_RING_FADE_START_Y * fadeScale
       mat.userData.uFadeEndY.value = COUNT_RING_FADE_END_Y * fadeScale
       mat.opacity = fade * lerp(0, COUNT_RING_ALPHA_TARGET, progress)
-      mat.emissiveIntensity = fade * lerp(COUNT_RING_EMISSIVE_START, COUNT_RING_EMISSIVE_TARGET, progress)
+      mat.emissiveIntensity = PACE_GLOW_MULT * fade * lerp(COUNT_RING_EMISSIVE_START, COUNT_RING_EMISSIVE_TARGET, progress)
       mesh.visible = true
     }
   }
