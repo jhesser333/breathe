@@ -156,8 +156,6 @@ const CAMERA_BY_SHAPE = {
 }
 const DEFAULT_CAMERA = CAMERA_BY_SHAPE.a
 
-// Space Ship (j): its coaching texts (handleShipText).
-const SHIP_TEXTS = [TEXTS.shipInhaleA, TEXTS.shipInhaleB, TEXTS.shipChoose, TEXTS.shipBlow]
 
 // Shapes that use the Morphing Cube's count/tutorial flow (the Hot Air
 // Balloon reuses the cube's 5-breath count and target timing).
@@ -521,7 +519,7 @@ export default function App() {
   const shipStateRef = useRef({ y: 0, z: 0, alpha: 0, rev: 0, rock: 0, emit: 0, steer: false, seq: 0 })
   const shipPaceRef = useRef({ paced: false, phase: 'idle', inhaleDur: 1 })
   // The ship slider (ShipSlider): thumb x -1..1 (null = centered) steers MorphJ; held lets the mic hear the blow.
-  const shipSliderRef = useRef({ x: null, held: false })
+  const shipSliderRef = useRef({ x: null, lastX: null, held: false })
   const balloonCaptionRef = useRef({ phase: null, cycles: 0 })
   shapeRef.current = shapeOption
 
@@ -1167,11 +1165,21 @@ export default function App() {
     else if (currentMainTextRef.current === TEXTS.balloonRetry) hideCountText()
   }, [fadeToText, hideCountText])
 
-  // Space Ship (j): its coaching text (SpaceshipBayJ decides when).
-  const handleShipText = useCallback((text) => {
-    if (text) fadeToText(text)
-    else if (SHIP_TEXTS.includes(currentMainTextRef.current)) hideCountText()
-  }, [fadeToText, hideCountText])
+  // Space Ship (j): its captions (SpaceshipBayJ decides when), shown like the
+  // Balloon's: the big Inhale / Exhale with a small word under it (shipSub).
+  const [shipSub, setShipSub] = useState(null)
+  const handleShipText = useCallback((main, sub) => {
+    setShipSub(sub || null)
+    if (main) {
+      clearTimeout(tutorialTimerRef.current)
+      awaitingMovementRef.current = false
+      currentMainTextRef.current = main
+      setTutorialFadeMs(BALLOON_CAPTION_FADE_MS)
+      setTutorialText(main)
+      setTutorialVisible(true)
+      tutorialVisibleRef.current = true
+    } else if (currentMainTextRef.current === TEXTS.boxInhale || currentMainTextRef.current === TEXTS.boxExhale) hideCountText()
+  }, [hideCountText])
 
   // ---- Guided Breathing: Tutorial mode ----
   const tutorialLater = useCallback((fn, ms) => {
@@ -1328,7 +1336,8 @@ export default function App() {
       tutorialRef.current.part = 'paced'
       setSceneRevealed(true)
       audioRef.current.setMuted(false, SCENE_REVEAL_MS / 1000)
-      const inhaleAt = runPreparedStart(true, () => {
+      // (The Space Ship's big Inhale caption replaces the countdown's Inhale word.)
+      const inhaleAt = runPreparedStart(shapeRef.current !== 'j', () => {
         // Same start as Slowing Down's paced art, without its captions.
         breathPhaseRef.current = 'exhale'
         pacedCueStageRef.current = 'done'
@@ -2530,7 +2539,8 @@ export default function App() {
     balloonStateRef.current = { mode: 'follow', travelP: 0, bounceStart: -Infinity, bottom: 0 }
     balloonPaceRef.current = { paced: false, phase: null, bellSeq: 0, inhaleDur: 1 }
     shipStateRef.current = { y: 0, z: 0, alpha: 0, rev: 0, rock: 0, emit: 0, steer: false, seq: 0 }
-    shipSliderRef.current = { x: null, held: false }
+    shipSliderRef.current = { x: null, lastX: null, held: false }
+    setShipSub(null)
     shipPaceRef.current = { paced: false, phase: 'idle', inhaleDur: 1 }
     balloonCaptionRef.current = { phase: null, cycles: 0 }
     pacedWaitForBottomRef.current = false
@@ -3056,8 +3066,9 @@ export default function App() {
             : (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale || tutorialText === TEXTS.boxHold) ? TEXT_SIZE_CAPTION * 1.2   // captions: 1 line up
             : TUTORIAL_TEXT_LIFT_PX}
           subText={mode === 'box' && shapeOption !== 'h' && (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale) ? TEXTS.boxHold
+            : shipSelected && (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale) ? (shipSub ?? '')
             : usesScreens(mode) ? tutorialSub : null}
-          subVisible={tutorialSubVisible} subFadeMs={tutorialSubFadeMs}
+          subVisible={shipSelected && (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale) ? !!shipSub && tutorialVisible : tutorialSubVisible} subFadeMs={tutorialSubFadeMs}
           subGapPx={usesScreens(mode) && tutorialText !== TEXTS.boxInhale && tutorialText !== TEXTS.boxExhale ? TUTORIAL_SUB_GAP_PX : 0}
           pulseActive={(mode === 'box' && shapeOption !== 'h' && tutorialVisible && (tutorialText === TEXTS.boxInhale || tutorialText === TEXTS.boxExhale))
             || (mode === 'slowing' && pacedCaptionsOn && tutorialVisible)}
@@ -3135,7 +3146,7 @@ export default function App() {
             <button onClick={handleRestart} style={{ ...navPillStyle, position: 'absolute', bottom: 16, right: 16 }}>
               Restart
             </button>
-            {shapeOption === 'j' && breathControl === 'blow' && <ShipSlider shipSliderRef={shipSliderRef} shipPaceRef={shipPaceRef} />}
+            {shapeOption === 'j' && breathControl === 'blow' && !micCheckKey && <ShipSlider shipSliderRef={shipSliderRef} shipPaceRef={shipPaceRef} />}
           </>
         ) : (
           <div ref={navButtonsRef} style={{

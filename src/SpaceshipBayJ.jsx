@@ -74,15 +74,9 @@ const FLOOR_SCREEN_PX = 80       // floor front edge above the screen's bottom
 const FLOOR_SCREEN_PX_MIC = 96   // ...on the mic (the ship slider overlaps the bay's bottom)
 const CUBE_FADE_S = 1
 const COLUMN_SINK_S = 0.6
-// Coaching text (onShipText; App fades each in/out over TEXT_FADE_S):
-// each inhale alternates shipInhaleA / shipInhaleB, hidden INHALE_TEXT_S after
-// it has faded in; while waiting for a blow, shipBlow shows for
-// BLOW_PROMPT_S after fading in, then comes back BLOW_PROMPT_WAIT_S after
-// fading out, until the first blow.
-const TEXT_FADE_S = 1
-const INHALE_TEXT_S = 4
-const BLOW_PROMPT_S = 1
-const BLOW_PROMPT_WAIT_S = 3
+// Captions (onShipText(main, sub); App shows them like the Balloon's): the
+// big "Inhale" (with "Release" under it after the first ship) while the ship
+// rises or docks, "Exhale" with "Steer" under it from the Exhale bell on.
 const SLIDER_BLOW_RATE = 0.08   // mic failed (Double Sliders): breath falling this fast (per s) = blowing
 const FLYING = { flying: true, slowing: true, exiting: true }
 // Docking, as fractions of the inhale time:
@@ -546,16 +540,17 @@ export default function SpaceshipBayJ({
       placeSphere(SPHERE_COUNT + n, sp, sp.x + offX, sp.z + offZ, scale, opacity)
     }
 
-    // Coaching text.
-    let text = null
-    if ((s.phase === 'inhale' || s.phase === 'docking') && pe < TEXT_FADE_S + INHALE_TEXT_S) {
-      // Rotates: fill your lungs (1st), five seconds (2nd), slide to choose (3rd), ...
-      text = [TEXTS.shipChoose, TEXTS.shipInhaleA, TEXTS.shipInhaleB][s.inhaleCount % 3]
-    } else if (s.phase === 'ready') {
-      const cycle = TEXT_FADE_S + BLOW_PROMPT_S + TEXT_FADE_S + BLOW_PROMPT_WAIT_S
-      if (pe % cycle < TEXT_FADE_S + BLOW_PROMPT_S) text = TEXTS.shipBlow
+    // Captions.
+    let main = null, subText = null
+    if (s.phase === 'inhale' || s.phase === 'docking') {
+      main = TEXTS.boxInhale
+      subText = s.inhaleCount > 1 ? TEXTS.shipRelease : null
+    } else if (s.phase !== 'idle') {
+      main = TEXTS.boxExhale
+      subText = TEXTS.shipSteer
     }
-    if (text !== s.text) { s.text = text; onShipText?.(text) }
+    const text = main === null ? null : `${main}|${subText}`
+    if (text !== s.text) { s.text = text; onShipText?.(main, subText) }
 
     const pace = shipPaceRef.current
     pace.paced = paced

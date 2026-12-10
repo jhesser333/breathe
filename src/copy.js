@@ -74,11 +74,9 @@ export const TEXTS = {
   boxExhale:    'Exhale',
   // Balloon (Shape H): the door closed because no exhale came after the bell.
   balloonRetry: 'Try inhale again and exhale when the bell rings.',
-  // Space Ship (j): alternating inhale coaching, and the exhale prompt.
-  shipInhaleA: 'Slowly fill your lungs.',
-  shipInhaleB: 'Exhale for about five seconds to reach a sphere.',
-  shipChoose: 'Slide the slider left or right to choose a sphere.',
-  shipBlow: 'Hold the slider and blow on the mic.',
+  // Space Ship (j): the small word under its Exhale / Inhale captions (boxExhale / boxInhale).
+  shipSteer: 'Steer',
+  shipRelease: 'Release',
 }
 
 // Levels mode (App.jsx, levelRef): single in-world words only.

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useTouchSlider } from './useTouchSlider'
 import { UI_EDGE, UI_INTERIOR, UI_FILL, UI_THUMB, UI_THUMB_GLOW, livePrimary } from './uiColors'
-import { SHIP_SLIDER_BOTTOM, SHIP_SLIDER_H } from './spaceshipJ'
 import {
   CURVE_BOX_W, CURVE_BOX_H, TRACK_THICKNESS, THUMB_SIZE,
   P0_FRAC, P2_FRAC, sampleCurve, getPathD, pointAtArcFrac,
@@ -17,12 +16,6 @@ const HOLD_LABEL_GAP = 4    // Box Breathing's "hold" labels: gap to their inhal
 // at this y in the track box, where the gap between the tracks clears the
 // label (~52 px wide) by about 8 px on each side.
 const HOLD_OUT_TOP_Y = 94
-// labelsOnly (Space Ship on the mic): one "inhale" over "exhale", stacked
-// above the ship slider's center (ShipSlider; measured from the screen's
-// bottom, so the layer's shiftUp is taken back out).
-const STACK_SLIDER_GAP = 8
-const STACK_EXHALE_BOTTOM = SHIP_SLIDER_BOTTOM + SHIP_SLIDER_H + STACK_SLIDER_GAP
-const STACK_INHALE_BOTTOM = STACK_EXHALE_BOTTOM + LABEL_SIZE + HOLD_LABEL_GAP
 
 const labelStyle = {
   position: 'absolute',
@@ -241,8 +234,8 @@ function DiagonalTrack({ sliderRef, value, side, labelsOnly, hint: hintDir, hint
 
 // drivenValue (0 exhale -> 1 inhale, or null): another Control Option is
 // driving the breath, so the thumbs show it and the tracks ignore touches.
-// labelsOnly (Space Ship on the mic): hide the tracks and thumbs; one
-// "inhale" over "exhale" stacked above the ship slider (ShipSlider).
+// labelsOnly (Space Ship on the mic): hide the tracks, thumbs and inhale/exhale
+// labels (the ship has its own slider, ShipSlider, and big captions).
 // hint ('up' | 'down' | null): Levels' in-world cue, see DiagonalTrack.
 export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawRef, shiftUp = 0, disabledRef = null, drivenValue = null, labelsOnly = false, hint = null, hintOpacity = 1, hintBeat = null }) {
   const driven = drivenValue !== null
@@ -266,16 +259,7 @@ export default function SlidersDiagonal({ onLeft, onRight, leftRawRef, rightRawR
       <style>{cometCss}</style>
       <DiagonalTrack sliderRef={leftRef} value={leftVal} side="left" labelsOnly={labelsOnly} hint={hint} hintOpacity={hintOpacity} hintBeat={hintBeat} />
       <DiagonalTrack sliderRef={rightRef} value={rightVal} side="right" labelsOnly={labelsOnly} hint={hint} hintOpacity={hintOpacity} hintBeat={hintBeat} />
-      {labelsOnly ? (
-        <>
-          <span style={{ ...inhaleLabelLook, bottom: STACK_INHALE_BOTTOM - shiftUp, left: '50%', transform: 'translateX(-50%)' }}>
-            inhale
-          </span>
-          <span style={{ ...exhaleLabelLook, bottom: STACK_EXHALE_BOTTOM - shiftUp, left: '50%', transform: 'translateX(-50%)' }}>
-            exhale
-          </span>
-        </>
-      ) : (
+      {labelsOnly ? null : (
         <span style={{ ...exhaleLabelLook, bottom: exhaleLabelBottom, left: '50%', transform: 'translate(-50%, 100%)' }}>
           exhale
         </span>

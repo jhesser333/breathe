@@ -150,10 +150,12 @@ export function resolveCourse(course, camera, y) {
 // depth (SpaceshipBayJ writes ship.sideRange): its center SHIP_EDGE_INSET
 // inside the edge, so a little of it clips.
 // The slider's place on the screen (px; the box is the thumb's height, the
-// track centered in it): just above Home/Restart (bottom 16, ~33 tall).
+// track centered in it): just above Home/Restart (bottom 16, ~33 tall),
+// centered, about as long as the gap between them.
 export const SHIP_SLIDER_BOTTOM = 56
 export const SHIP_SLIDER_H = 60   // = THUMB_SIZE
-export const SHIP_SLIDER_INSET = 16   // from each side of the screen
+export const SHIP_SLIDER_SIDE = 104   // from each side of the screen
+export const SHIP_SLIDER_MIN_W = 120
 export const SHIP_EDGE_INSET = WINGSPAN * 0.3
 
 // Exit: the down and sideways pulls ramp in over this long (SpaceshipBayJ, MorphJ).

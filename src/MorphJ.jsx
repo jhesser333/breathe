@@ -161,10 +161,11 @@ export default function MorphJ({ palette, shipStateRef, planePosRef, livePalette
     const g = groupRef.current
     if (!g) return
 
-    if (ship.seq !== s.seq) { s.seq = ship.seq; s.x = 0; s.vx.v = 0; s.bank = 0; s.exitV = 0; if (shipSliderRef) shipSliderRef.current.x = null }
-    // Steering: the ship slider's thumb (-1..1, null = centered, not moved yet this ship).
+    if (ship.seq !== s.seq) { s.seq = ship.seq; s.x = 0; s.vx.v = 0; s.bank = 0; s.exitV = 0; if (shipSliderRef) { shipSliderRef.current.x = null; shipSliderRef.current.lastX = null } }
+    // Steering: the ship slider's thumb (-1..1, null = centered). The exit
+    // side takes the last held steer (null = not steered yet this ship).
     const steer = shipSliderRef ? shipSliderRef.current.x : null
-    ship.steerX = steer
+    ship.steerX = shipSliderRef ? shipSliderRef.current.lastX : null
     if (ship.xOverride != null) {
       // Arriving at / docking in a sphere: the bay places it.
       s.vx.v = dt > 0 ? (ship.xOverride - s.x) / dt : 0

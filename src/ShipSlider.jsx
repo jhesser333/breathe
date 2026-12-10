@@ -1,38 +1,58 @@
 import { useEffect, useRef, useState } from 'react'
 import { UI_EDGE, UI_INTERIOR, UI_FILL, UI_THUMB, UI_THUMB_GLOW } from './uiColors'
 import { TRACK_THICKNESS, THUMB_SIZE } from './diagonalCurveGeometry'
-import { SHIP_SLIDER_BOTTOM, SHIP_SLIDER_H, SHIP_SLIDER_INSET } from './spaceshipJ'
+import { SHIP_SLIDER_BOTTOM, SHIP_SLIDER_H, SHIP_SLIDER_SIDE, SHIP_SLIDER_MIN_W } from './spaceshipJ'
 import { Comet, cometCss } from './SlidersDiagonal'
 import { Stream, rippleCss } from './LevelHint'
 
-// Space Ship on the mic: a horizontal slider across the screen just above
-// Home/Restart. Holding it (thumb or track) lets the mic hear the blow
-// (useBreathControl's blowHeldRef); sliding it steers the ship (MorphJ reads
-// shipSliderRef.x, -1 at the left end .. 1 at the right, null = centered).
-// The thumb stays where it's let go, and glides back to the center for each
-// new ship (MorphJ sets x to null).
-// Cue: while the ship waits for the blow ('ready') and the slider isn't held,
-// the Levels Touch ripples gather onto the thumb and the Levels comets run
-// out from it both ways; both fade out once it's held.
+// Space Ship on the mic: a short horizontal slider centered just above
+// Home/Restart (hidden during the mic check). Holding it (thumb or track) lets
+// the mic hear the blow (useBreathControl's blowHeldRef); sliding it steers
+// the ship (MorphJ reads shipSliderRef.x, -1 at the left end .. 1 at the
+// right, null = centered). Let go, the thumb glides back to the center
+// (lastX keeps the last held steer for the exit side; MorphJ clears both per ship).
+// Cues (the Levels Touch ripples):
+//   touch   -- the ship waits for the blow ('ready') and the slider isn't
+//              held: ripples gather onto the thumb, and the Levels comets run
+//              out from it both ways.
+//   release -- the inhale ('inhale' / 'docking') while it's still held:
+//              ripples spread out from the thumb.
+// Each fades in and out over CUE_FADE_S.
 
 const RING = 120             // the ripple ring (Levels' is 165): its smallest step meets the thumb
 const CUE_BOX = 180
 const CUE_FADE_S = 1         // = the Levels cue's opacity fade
 const CUE_REST_S = 1         // hidden at least this long: the ripples restart from the first copy
 const GLIDE_S = 0.15         // the thumb's ease back to center (time constant)
+const sliderWidth = () => Math.max(SHIP_SLIDER_MIN_W, window.innerWidth - 2 * SHIP_SLIDER_SIDE)
+
+// One cue's show/hide: back after a full fade-out and rest, its ripples
+// restart from their first copy (a new run key).
+function makeCueLatch() {
+  return { shown: null, hiddenAt: -Infinity }
+}
+function stepCue(latch, show, now, setShown, setRun) {
+  if (show === latch.shown) return
+  if (show && now - latch.hiddenAt >= (CUE_FADE_S + CUE_REST_S) * 1000) setRun((n) => n + 1)
+  if (!show) latch.hiddenAt = now
+  latch.shown = show
+  setShown(show)
+}
 
 export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
   const boxRef = useRef(null)
-  const [width, setWidth] = useState(() => Math.max(THUMB_SIZE, window.innerWidth - 2 * SHIP_SLIDER_INSET))
+  const [width, setWidth] = useState(sliderWidth)
   const [thumbPx, setThumbPx] = useState(null)   // thumb center, px from the box's left
   const [held, setHeld] = useState(false)
-  const [cueShown, setCueShown] = useState(false)
-  const [run, setRun] = useState(0)
+  const [touchShown, setTouchShown] = useState(false)
+  const [touchRun, setTouchRun] = useState(0)
+  const [releaseShown, setReleaseShown] = useState(false)
+  const [releaseRun, setReleaseRun] = useState(0)
   const widthRef = useRef(width)
   widthRef.current = width
 
   useEffect(() => {
-    const onResize = () => setWidth(Math.max(THUMB_SIZE, window.innerWidth - 2 * SHIP_SLIDER_INSET))
+    const onResize = () => setWidth(sliderWidth())
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -48,7 +68,9 @@ export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
     const w = widthRef.current
     const lo = TRACK_THICKNESS / 2, hi = w - TRACK_THICKNESS / 2
     const px = Math.min(hi, Math.max(lo, clientX - r.left))
-    shipSliderRef.current.x = ((px - lo) / Math.max(1, hi - lo)) * 2 - 1
+    const x = ((px - lo) / Math.max(1, hi - lo)) * 2 - 1
+    shipSliderRef.current.x = x
+    shipSliderRef.current.lastX = x
   }
   const onDown = (e) => {
     if (pointerRef.current !== null) return
@@ -63,6 +85,7 @@ export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
     if (e.pointerId !== pointerRef.current) return
     pointerRef.current = null
     shipSliderRef.current.held = false
+    shipSliderRef.current.x = null   // the thumb glides back to the center
     setHeld(false)
   }
 
@@ -71,9 +94,9 @@ export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
   useEffect(() => {
     let raf = 0
     let last = performance.now()
-    let shown = null
     let px = null
-    let hiddenAt = performance.now()
+    const touchLatch = makeCueLatch()
+    const releaseLatch = makeCueLatch()
     const tick = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
@@ -84,14 +107,9 @@ export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
       if (px === null || sl.held) px = target
       else px += (target - px) * (1 - Math.exp(-dt / GLIDE_S))
       setThumbPx((prev) => (prev === null || Math.abs(prev - px) > 0.3 ? px : prev))
-      const show = shipPaceRef.current.phase === 'ready' && !sl.held
-      if (show !== shown) {
-        // Back after a full fade-out and rest: the ripples restart from their first copy.
-        if (show && now - hiddenAt >= (CUE_FADE_S + CUE_REST_S) * 1000) setRun((n) => n + 1)
-        if (!show) hiddenAt = now
-        shown = show
-        setCueShown(show)
-      }
+      const phase = shipPaceRef.current.phase
+      stepCue(touchLatch, phase === 'ready' && !sl.held, now, setTouchShown, setTouchRun)
+      stepCue(releaseLatch, (phase === 'inhale' || phase === 'docking') && sl.held, now, setReleaseShown, setReleaseRun)
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
@@ -104,7 +122,11 @@ export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
   // The comets: from the thumb out to each end.
   const leftD = `M ${tx} ${cy} H ${minX}`
   const rightD = `M ${tx} ${cy} H ${maxX}`
-  const cueFade = { opacity: cueShown ? 1 : 0, transition: `opacity ${CUE_FADE_S}s ease-in-out` }
+  const fade = (on) => ({ opacity: on ? 1 : 0, transition: `opacity ${CUE_FADE_S}s ease-in-out` })
+  const rippleBox = (on) => ({
+    position: 'absolute', left: tx, top: cy, width: CUE_BOX, height: CUE_BOX,
+    transform: 'translate(-50%, -50%)', pointerEvents: 'none', ...fade(on),
+  })
 
   return (
     <div
@@ -116,7 +138,7 @@ export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
       style={{
         position: 'absolute',
         bottom: SHIP_SLIDER_BOTTOM,
-        left: SHIP_SLIDER_INSET,
+        left: '50%', marginLeft: -width / 2,
         width, height: SHIP_SLIDER_H,
         touchAction: 'none', userSelect: 'none', cursor: 'pointer',
         pointerEvents: 'auto',
@@ -136,17 +158,18 @@ export default function ShipSlider({ shipSliderRef, shipPaceRef }) {
               strokeLinecap="round" fill="none" mask="url(#ship-slider-edge)" />
         <path d={trackD} style={{ stroke: held ? UI_FILL : UI_INTERIOR, transition: 'stroke 0.15s ease' }} strokeWidth={TRACK_THICKNESS}
               strokeLinecap="round" fill="none" />
-        <g style={cueFade}>
+        <g style={fade(touchShown)}>
           {tx - minX > 1 && <Comet key="left" pathD={leftD} dir="up" />}
           {maxX - tx > 1 && <Comet key="right" pathD={rightD} dir="up" />}
         </g>
       </svg>
-      {/* Ripples gathering onto the thumb ("press here"). */}
-      <div style={{
-        position: 'absolute', left: tx, top: cy, width: CUE_BOX, height: CUE_BOX,
-        transform: 'translate(-50%, -50%)', pointerEvents: 'none', ...cueFade,
-      }}>
-        <Stream key={run} kind="touch" which="up" shown start={0} ring={RING} />
+      {/* Touch: ripples gathering onto the thumb ("press here"). */}
+      <div style={rippleBox(touchShown)}>
+        <Stream key={touchRun} kind="touch" which="up" shown start={0} ring={RING} />
+      </div>
+      {/* Release: ripples spreading out from the thumb ("let go"). */}
+      <div style={rippleBox(releaseShown)}>
+        <Stream key={releaseRun} kind="touch" which="down" shown start={0} ring={RING} />
       </div>
       <div style={{
         position: 'absolute', left: tx, top: cy,
